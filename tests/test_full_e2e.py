@@ -4,15 +4,13 @@ No patient data is used. This test does not measure clinical accuracy.
 """
 import csv
 import io
+import importlib.util
 import os
 import re
 import uuid
 from pathlib import Path
 
-import mysql.connector
-import numpy as np
 import pytest
-from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,17 +24,37 @@ def token(client, path):
 
 
 @pytest.mark.skipif(os.getenv("WCE_E2E_TEST") != "1", reason="Only for disposable CI MySQL")
-def test_real_model_http_to_mysql_roundtrip():
+def test_real_model_http_to_mysql_roundtrip(monkeypatch, verify_disposable_database):
     assert os.getenv("DB_NAME") == "colon_disease_db_test", "Refusing non-test database"
-    os.environ.setdefault("FLASK_SECRET_KEY", "ci-only-throwaway-signing-key-123456789")
-    os.environ.setdefault("COOKIE_SECURE", "false")
-    os.environ["WCE_ALLOW_SELF_SIGNUP"] = "true"
-    import app as application
+    monkeypatch.setenv("WCE_ALLOW_SELF_SIGNUP", "true")
+    import mysql.connector
+    import numpy as np
+    from PIL import Image
+
+    # Restore Pillow's global configuration after this test.
+    monkeypatch.setattr(
+        Image, "MAX_IMAGE_PIXELS", Image.MAX_IMAGE_PIXELS
+    )
+
+    # Avoid reusing a previously cached application module.
+    spec = importlib.util.spec_from_file_location(
+        "wce_e2e_" + uuid.uuid4().hex,
+        ROOT / "app.py",
+    )
+    assert spec is not None and spec.loader is not None
+
+    application = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(application)
 
     application.app.config.update(TESTING=True)
     username = "e2e_" + uuid.uuid4().hex[:16]
     password = "ci-example-password-123456"
     connection = mysql.connector.connect(**application.DB_CONFIG)
+    try:
+        verify_disposable_database(connection)
+    except BaseException:
+        connection.close()
+        raise
     try:
         with application.app.test_client() as client:
             response = client.post("/signup", data={

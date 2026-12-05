@@ -1,0 +1,3 @@
+# Application development and testing dependencies.
+-r requirements-runtime.in
+pytest>=8,<10

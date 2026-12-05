@@ -1,0 +1,3 @@
+# Linux production dependencies.
+-r requirements-runtime.in
+gunicorn>=22,<24

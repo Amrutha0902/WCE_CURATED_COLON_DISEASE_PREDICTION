@@ -19,11 +19,14 @@ from mysql.connector import Error
 from datetime import datetime, timedelta
 import pandas as pd
 from functools import wraps
+from session_registry import SessionRegistry
 import hashlib
 import hmac
+from flask_limiter.errors import RateLimitExceeded
 import io
 import json
 import uuid
+from threading import BoundedSemaphore
 from pathlib import Path
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -52,6 +55,17 @@ if not app.secret_key:
     raise RuntimeError('FLASK_SECRET_KEY must be set to a strong random value')
 app.config.update(MAX_CONTENT_LENGTH=8 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=os.getenv('COOKIE_SECURE', 'true').lower() == 'true', PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
 
+session_registry = SessionRegistry(
+    storage_uri=os.environ.get(
+        'RATELIMIT_STORAGE_URI', 'memory://'
+    ),
+    ttl_seconds=int(
+        app.config['PERMANENT_SESSION_LIFETIME'].total_seconds()
+    ),
+)
+
+app.config['SESSION_REFRESH_EACH_REQUEST'] = False
+
 MAX_IMAGE_PIXELS = 20_000_000
 MAX_IMAGE_EDGE = 8192
 # Production concurrency and hard time limits are enforced by the serving runtime.
@@ -77,6 +91,13 @@ DB_CONFIG = {
 
 }
 
+DB_CONFIG.update({
+    "connection_timeout": 5,
+    "read_timeout": 15,
+    "write_timeout": 15,
+    "autocommit": False,
+})
+
 # Load your model
 model = load_model(str(Path(__file__).resolve().parent / 'model_1' / 'Vgg.h5'), compile=False)
 
@@ -84,14 +105,70 @@ print('Model Loaded!')
 
 # Database Connection Function
 def get_db_connection():
-    """Establish MySQL database connection"""
+    """Return a healthy MySQL connection or safely release it."""
+    connection = None
+    healthy = False
+
     try:
         connection = mysql.connector.connect(**DB_CONFIG)
+
         if connection.is_connected():
+            healthy = True
             return connection
-    except Error as e:
-        app.logger.error('Database connection failed: %s', type(e).__name__)
-        return None
+
+        app.logger.warning(
+            "Database connection failed health check"
+        )
+
+    except Error as exc:
+        app.logger.error(
+            "Database connection failed: %s",
+            type(exc).__name__,
+        )
+
+    finally:
+        if connection is not None and not healthy:
+            try:
+                connection.close()
+            except Exception as exc:
+                app.logger.warning(
+                    "Unhealthy database connection cleanup failed: %s",
+                    type(exc).__name__,
+                )
+
+    return None
+
+def rollback_database_transaction(connection):
+    """Attempt rollback without masking the original failure."""
+    try:
+        connection.rollback()
+        return True
+    except Exception as exc:
+        app.logger.error(
+            "Database rollback failed: %s",
+            type(exc).__name__,
+        )
+        return False
+
+
+def close_database_resources(cursor=None, connection=None):
+    """Attempt each resource closure independently."""
+    for resource_name, resource in (
+        ("cursor", cursor),
+        ("connection", connection),
+    ):
+        if resource is None:
+            continue
+
+        try:
+            resource.close()
+        except Exception as exc:
+            app.logger.warning(
+                "Database %s cleanup failed: %s",
+                resource_name,
+                type(exc).__name__,
+            )
+
 
 def query_to_dataframe(connection, query, params=()):
     """Execute parameterized SQL and return a Pandas DataFrame."""
@@ -104,33 +181,59 @@ def query_to_dataframe(connection, query, params=()):
             rows, columns=columns, coerce_float=True
         )
     finally:
-        cursor.close()
+        close_database_resources(cursor=cursor)
 
 
 # Save Prediction to Database
 def save_prediction_to_db(filename, predicted_class, confidence, image_path, username=None):
-    """Insert prediction result into MySQL database with user association"""
-    # Database schema migrations must be performed separately from predictions.
+    """Persist prediction metadata transactionally."""
     connection = get_db_connection()
-    if connection:
-        try:
-            cursor = connection.cursor()
-            query = """
-                INSERT INTO predictions (filename, predicted_class, confidence, image_path, username)
-                VALUES (%s, %s, %s, %s, %s)
-            """
-            cursor.execute(query, (filename, predicted_class, float(confidence), image_path, username))
-            connection.commit()
-            app.logger.info('Prediction stored for authenticated user')
-            cursor.close()
-            connection.close()
-            return True
-        except Error as e:
-            # Fallback: if username column truly missing or insert fails, log and skip insert to avoid silent data issues
-            app.logger.error('Database insert failed: %s', type(e).__name__)
-            connection.close()
-            return False
-    return False
+
+    if connection is None:
+        return False
+
+    cursor = None
+    commit_started = False
+
+    try:
+        cursor = connection.cursor()
+
+        query = """
+            INSERT INTO predictions
+            (filename, predicted_class, confidence, image_path, username)
+            VALUES (%s, %s, %s, %s, %s)
+        """
+
+        cursor.execute(
+            query,
+            (filename, predicted_class, float(confidence), image_path, username),
+        )
+
+        commit_started = True
+        connection.commit()
+
+    except Exception as exc:
+        app.logger.error(
+            "Prediction transaction failed: %s",
+            type(exc).__name__,
+        )
+
+        if commit_started:
+            app.logger.warning(
+                "Prediction commit outcome may be uncertain"
+            )
+
+        rollback_database_transaction(connection)
+        return False
+
+    finally:
+        close_database_resources(cursor, connection)
+
+    app.logger.info(
+        "Prediction stored for authenticated user"
+    )
+
+    return True
 
 # Authentication Decorator
 def account_session_fingerprint(username):
@@ -150,24 +253,115 @@ def account_session_fingerprint(username):
         app.logger.warning('Account session validation failed')
         return None
     finally:
-        if cursor is not None:
-            cursor.close()
-        connection.close()
+        close_database_resources(cursor, connection)
+
+
+def establish_authenticated_session(username, fingerprint):
+    """Register a new authenticated session after credential verification."""
+    previous_id = session.get('session_id')
+
+    if previous_id is not None:
+        session_registry.revoke(previous_id)
+
+    session_id = session_registry.create(
+        username, fingerprint
+    )
+
+    session.clear()
+    session.permanent = True
+    session['logged_in'] = True
+    session['username'] = username
+    session['account_fingerprint'] = fingerprint
+    session['session_id'] = session_id
+
+
+def validate_authenticated_session():
+    """Validate authentication state and reject malformed or revoked sessions."""
+    logged_in = session.get('logged_in')
+    username = session.get('username')
+    fingerprint = session.get('account_fingerprint')
+
+    if (
+        logged_in is not True
+        or not isinstance(username, str)
+        or not username.strip()
+        or len(username) > 50
+    ):
+        for key in (
+            'logged_in', 'username',
+            'account_fingerprint', 'session_id',
+        ):
+            session.pop(key, None)
+        return False
+
+    if (
+        not isinstance(fingerprint, str)
+        or not fingerprint
+        or not fingerprint.isascii()
+        or len(fingerprint) > 128
+    ):
+        session.clear()
+        return False
+
+    try:
+        expected = account_session_fingerprint(username)
+
+        valid = (
+            isinstance(expected, str)
+            and bool(expected)
+            and expected.isascii()
+            and hmac.compare_digest(fingerprint, expected)
+            and session_registry.is_active(
+                session.get('session_id'),
+                username,
+                fingerprint,
+            )
+        )
+    except Exception as exc:
+        app.logger.warning(
+            'Session validation failed: %s',
+            type(exc).__name__,
+        )
+        valid = False
+
+    if not valid:
+        session.clear()
+        return False
+
+    return True
 
 
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if session.get('logged_in') is not True or not session.get('username'):
-            return render_template('auth_required.html', redirect_page=f.__name__)
-        expected = account_session_fingerprint(session['username'])
-        if not expected or not hmac.compare_digest(session.get('account_fingerprint', ''), expected):
-            session.clear()
-            return render_template('auth_required.html', redirect_page=f.__name__), 401
+        had_identity = (
+            session.get('logged_in') is True
+            and bool(session.get('username'))
+        )
+
+        if not validate_authenticated_session():
+            status = 401 if had_identity else 200
+            return render_template(
+                'auth_required.html',
+                redirect_page=f.__name__,
+            ), status
+
         return f(*args, **kwargs)
     return decorated_function
 
 # Verify Doctor Credentials
+# Synthetic hash used only to reduce authentication timing differences.
+_DUMMY_LOGIN_PASSWORD_HASH = generate_password_hash(uuid.uuid4().hex)
+
+
+def consume_dummy_password_hash(password):
+    """Perform password-hash work without granting authentication."""
+    check_password_hash(
+        _DUMMY_LOGIN_PASSWORD_HASH,
+        password if isinstance(password, str) else "",
+    )
+
+
 def verify_doctor_credentials(username, password):
     """Verify only password-hashed doctor accounts; legacy plaintext accounts must reset."""
     if not username or not password:
@@ -184,57 +378,89 @@ def verify_doctor_credentials(username, password):
         )
         user = cursor.fetchone()
         if not user:
+            consume_dummy_password_hash(password)
             return False
         stored_hash = user[0]
-        if not stored_hash or not (
+        if not isinstance(stored_hash, str) or not (
             stored_hash.startswith('scrypt:') or stored_hash.startswith('pbkdf2:')
         ):
+            consume_dummy_password_hash(password)
             return False
         return check_password_hash(stored_hash, password)
     except (Error, ValueError) as exc:
         app.logger.warning("Doctor authentication failed: %s", type(exc).__name__)
         return False
     finally:
-        if cursor is not None:
-            cursor.close()
-        connection.close()
+        close_database_resources(cursor, connection)
 
 # Check if user exists
 def user_exists(username):
-    """Check if username already exists"""
+    """Check if username already exists."""
     connection = get_db_connection()
-    if connection:
-        try:
-            cursor = connection.cursor()
-            query = "SELECT * FROM users WHERE username = %s"
-            cursor.execute(query, (username,))
-            user = cursor.fetchone()
-            cursor.close()
-            connection.close()
-            return user is not None
-        except Error as e:
-            app.logger.error('Database query failed: %s', type(e).__name__)
-            return False
-    return False
+
+    if connection is None:
+        return False
+
+    cursor = None
+
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT * FROM users WHERE username = %s",
+            (username,),
+        )
+        return cursor.fetchone() is not None
+
+    except Error as exc:
+        app.logger.error(
+            "Database query failed: %s",
+            type(exc).__name__,
+        )
+        return False
+
+    finally:
+        close_database_resources(cursor, connection)
 
 # Register new user
 def register_user(username, password, email=None, role='doctor'):
-    """Register a new user in the database"""
+    """Register a password-hashed doctor account transactionally."""
     connection = get_db_connection()
-    if connection:
-        try:
-            cursor = connection.cursor()
-            # Insert only the available columns to match existing schema
-            query = "INSERT INTO users (username, password, role) VALUES (%s, %s, %s)"
-            cursor.execute(query, (username, generate_password_hash(password), 'doctor'))
-            connection.commit()
-            cursor.close()
-            connection.close()
-            return True
-        except Error as e:
-            app.logger.error('Registration failed: %s', type(e).__name__)
-            return False
-    return False
+
+    if connection is None:
+        return False
+
+    cursor = None
+    commit_started = False
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            "INSERT INTO users (username, password, role) VALUES (%s, %s, %s)",
+            (username, generate_password_hash(password), 'doctor'),
+        )
+
+        commit_started = True
+        connection.commit()
+
+    except Exception as exc:
+        app.logger.error(
+            "Registration transaction failed: %s",
+            type(exc).__name__,
+        )
+
+        if commit_started:
+            app.logger.warning(
+                "Registration commit outcome may be uncertain"
+            )
+
+        rollback_database_transaction(connection)
+        return False
+
+    finally:
+        close_database_resources(cursor, connection)
+
+    return True
 
 @app.get('/healthz')
 def healthz():
@@ -242,7 +468,7 @@ def healthz():
 
 @app.route('/')
 def index():
-    is_logged_in = 'logged_in' in session
+    is_logged_in = validate_authenticated_session()
     return render_template('index.html', is_logged_in=is_logged_in)
 
 @app.route('/signup-page')
@@ -301,6 +527,51 @@ def login_page():
     """Display Login Page"""
     return render_template('login.html')
 
+
+def resolve_login_account(username):
+    """Resolve an account using the database's username collation."""
+    if not isinstance(username, str) or not username.strip():
+        return None
+
+    if len(username) > 50:
+        return None
+
+    connection = get_db_connection()
+
+    if connection is None:
+        raise RuntimeError("Account identity storage unavailable")
+
+    cursor = None
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT username FROM users WHERE username = %s",
+            (username,),
+        )
+        row = cursor.fetchone()
+
+        if row is None:
+            return None
+
+        if not isinstance(row[0], str) or not row[0]:
+            raise RuntimeError("Invalid account identity")
+
+        return row[0]
+    finally:
+        close_database_resources(cursor, connection)
+
+
+def login_account_rate_key(identity):
+    """Generate a pseudonymous key for the resolved account identity."""
+    digest = hmac.new(
+        app.secret_key.encode("utf-8"),
+        ("wce-login-account-v1:" + identity).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    return "account:" + digest
+
+
 @app.route('/login-home', methods=['POST'])
 @limiter.limit('5 per minute')
 def login_home():
@@ -309,15 +580,59 @@ def login_home():
     password = request.form.get('login_password')
     error = None
     
-    if verify_doctor_credentials(username, password):
+    try:
+        canonical_username = resolve_login_account(username)
+
+        identity = canonical_username or (
+            username if isinstance(username, str)
+            and len(username) <= 50 else ""
+        )
+
+        with limiter.limit(
+            "5 per minute",
+            key_func=lambda: login_account_rate_key(identity),
+            scope="login-account-v1",
+        ):
+            if canonical_username is None:
+                consume_dummy_password_hash(password)
+                authenticated = False
+            else:
+                authenticated = verify_doctor_credentials(
+                    canonical_username, password
+                )
+
+    except RateLimitExceeded:
+        raise
+    except Exception as exc:
+        app.logger.warning(
+            "Login protection unavailable: %s",
+            type(exc).__name__,
+        )
+        return render_template(
+            "index.html",
+            error_login="Authentication temporarily unavailable",
+            is_logged_in=False,
+        ), 503
+
+    if authenticated:
+        username = canonical_username
         fingerprint = account_session_fingerprint(username)
         if not fingerprint:
             return render_template('index.html', error_login='Authentication temporarily unavailable', is_logged_in=False), 503
-        session.clear()
-        session['account_fingerprint'] = fingerprint
-        session.permanent = True
-        session['logged_in'] = True
-        session['username'] = username
+        try:
+            establish_authenticated_session(
+                username, fingerprint
+            )
+        except Exception as exc:
+            app.logger.warning(
+                'Session creation failed: %s',
+                type(exc).__name__,
+            )
+            return render_template(
+                'index.html',
+                error_login='Authentication temporarily unavailable',
+                is_logged_in=False,
+            ), 503
         return render_template('index.html', 
                              success_login="Login successful! Redirecting...",
                              is_logged_in=True)
@@ -334,7 +649,21 @@ def login():
 
 @app.route('/logout', methods=['POST'])
 def logout():
-    """Logout Route"""
+    """Revoke the current authenticated session."""
+    try:
+        session_registry.revoke(
+            session.get('session_id')
+        )
+    except Exception as exc:
+        app.logger.warning(
+            'Session revocation failed: %s',
+            type(exc).__name__,
+        )
+        return (
+            'Logout temporarily unavailable. Please retry.',
+            503,
+        )
+
     session.clear()
     return redirect(url_for('index'))
 
@@ -344,13 +673,9 @@ def about():
 
 @app.route('/predict')
 def predict():
-    is_logged_in = 'logged_in' in session
-    if not is_logged_in or not session.get('username'):
+    if not validate_authenticated_session():
         return redirect(url_for('login_page'))
-    expected = account_session_fingerprint(session['username'])
-    if not expected or not hmac.compare_digest(session.get('account_fingerprint', ''), expected):
-        session.clear()
-        return redirect(url_for('login_page'))
+
     return render_template('details.html', is_logged_in=True)
 
 @app.route('/contact')
@@ -395,7 +720,7 @@ def analysis():
                 try:
                     df = query_to_dataframe(connection, query, tuple(params))
                 finally:
-                    connection.close()
+                    close_database_resources(connection=connection)
                 
                 if df.empty:
                     return render_template('analysis.html', 
@@ -469,7 +794,7 @@ def download_report():
             try:
                 df = query_to_dataframe(connection, query, (username,))
             finally:
-                connection.close()
+                close_database_resources(connection=connection)
             
             if df.empty:
                 return "No prediction data available to download for this user.", 404
@@ -501,58 +826,225 @@ def download_report():
     else:
         return "Database connection failed", 500
 
+# Limit simultaneous model execution within this process.
+_INFERENCE_SEMAPHORE = BoundedSemaphore(1)
+
+
+def validate_model_output(predictions):
+    """Validate the four-class softmax output before using it."""
+    try:
+        if not isinstance(predictions, np.ndarray):
+            return False
+
+        if predictions.shape != (1, 4):
+            return False
+
+        if predictions.dtype.kind not in {"f", "i", "u"}:
+            return False
+
+        if not np.all(np.isfinite(predictions)):
+            return False
+
+        if np.any(predictions < 0.0):
+            return False
+
+        if np.any(predictions > 1.0):
+            return False
+
+        total = np.sum(predictions, dtype=np.float64)
+
+        return bool(
+            np.isclose(
+                total,
+                1.0,
+                rtol=0.0,
+                atol=1e-5,
+            )
+        )
+
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 @app.route('/result', methods=['POST', 'GET'])
 @login_required
 def result():
-    if request.method == 'POST':
-        f = request.files.get('image')
-        if not f or not f.filename:
-            return 'Image upload is required', 400
-        original_name = secure_filename(f.filename)
-        if Path(original_name).suffix.lower() not in {'.jpg', '.jpeg', '.png'}:
-            return 'Only JPG and PNG images are supported', 400
-        username = session.get('username')
-        if not username:
-            return redirect(url_for('login_page'))
+    if request.method != 'POST':
+        return redirect(url_for('predict'))
 
-        upload_folder = os.path.join(os.path.dirname(__file__), 'uploads')
-        os.makedirs(upload_folder, exist_ok=True)
-        filename = f"{uuid.uuid4().hex}{Path(original_name).suffix.lower()}"
-        filepath = os.path.join(upload_folder, filename)
+    try:
+        with limiter.limit(
+            "5 per minute",
+            key_func=lambda: login_account_rate_key(
+                session["username"]
+            ),
+            scope="inference-account-v1",
+        ):
+            pass
+    except RateLimitExceeded:
+        raise
+    except Exception as exc:
+        app.logger.warning(
+            "Inference rate protection unavailable: %s",
+            type(exc).__name__,
+        )
+        return "Prediction temporarily unavailable", 503
+
+    f = request.files.get('image')
+
+    if not f or not f.filename:
+        return 'Image upload is required', 400
+
+    original_name = secure_filename(f.filename)
+    suffix = Path(original_name).suffix.lower()
+
+    if suffix not in {'.jpg', '.jpeg', '.png'}:
+        return 'Only JPG and PNG images are supported', 400
+
+    username = session.get('username')
+
+    if not username:
+        return redirect(url_for('login_page'))
+
+    upload_folder = os.path.join(
+        os.path.dirname(__file__), 'uploads'
+    )
+
+    filename = f"{uuid.uuid4().hex}{suffix}"
+    filepath = os.path.join(upload_folder, filename)
+
+    failure = None
+    cleanup_failed = False
+    predictions = None
+
+    try:
         try:
+            os.makedirs(upload_folder, exist_ok=True)
             f.save(filepath)
-            with Image.open(filepath) as uploaded_image:
-                if uploaded_image.format not in {'JPEG', 'PNG'}:
-                    raise ValueError('Unsupported image encoding')
-                if (uploaded_image.width > MAX_IMAGE_EDGE or uploaded_image.height > MAX_IMAGE_EDGE
-                        or uploaded_image.width * uploaded_image.height > MAX_IMAGE_PIXELS):
-                    raise ValueError('Image dimensions exceed safe limit')
-                uploaded_image.verify()
-        except (OSError, UnidentifiedImageError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
-            if os.path.exists(filepath):
-                os.remove(filepath)
-            return 'Invalid image file', 400
+        except Exception as exc:
+            app.logger.warning(
+                "Upload storage unavailable: %s",
+                type(exc).__name__,
+            )
+            failure = (
+                "Prediction temporarily unavailable", 503
+            )
 
-        # Read and preprocess the image
+        if failure is None:
+            try:
+                with Image.open(filepath) as uploaded_image:
+                    if uploaded_image.format not in {'JPEG', 'PNG'}:
+                        raise ValueError(
+                            'Unsupported image encoding'
+                        )
+
+                    if (
+                        uploaded_image.width > MAX_IMAGE_EDGE
+                        or uploaded_image.height > MAX_IMAGE_EDGE
+                        or uploaded_image.width
+                        * uploaded_image.height > MAX_IMAGE_PIXELS
+                    ):
+                        raise ValueError(
+                            'Image dimensions exceed safe limit'
+                        )
+
+                    uploaded_image.verify()
+
+            except (
+                OSError,
+                UnidentifiedImageError,
+                ValueError,
+                Image.DecompressionBombError,
+                Image.DecompressionBombWarning,
+            ):
+                failure = ('Invalid image file', 400)
+
+        if failure is None:
+            try:
+                img = load_img(
+                    filepath, target_size=(224, 224)
+                )
+
+                try:
+                    x = img_to_array(img)
+                finally:
+                    if img is not None:
+                        img.close()
+
+                x = np.expand_dims(x, axis=0)
+                x = x / 255.0
+
+                if not _INFERENCE_SEMAPHORE.acquire(
+                    blocking=False
+                ):
+                    failure = (
+                        "Prediction service busy. Please try again.",
+                        503,
+                        {"Retry-After": "1"},
+                    )
+                else:
+                    try:
+                        predictions = model.predict(x)
+                    finally:
+                        _INFERENCE_SEMAPHORE.release()
+
+                if (
+                    failure is None
+                    and not validate_model_output(predictions)
+                ):
+                    failure = (
+                        'Invalid prediction output', 503
+                    )
+
+            except Exception as exc:
+                app.logger.warning(
+                    "Prediction processing failed: %s",
+                    type(exc).__name__,
+                )
+                failure = (
+                    'Prediction temporarily unavailable', 503
+                )
+
+    except Exception as exc:
+        app.logger.warning(
+            "Unexpected upload processing failure: %s",
+            type(exc).__name__,
+        )
+        failure = (
+            'Prediction temporarily unavailable', 503
+        )
+
+    finally:
         try:
-            img = load_img(filepath, target_size=(224, 224))
-            x = img_to_array(img)
-            x = np.expand_dims(x, axis=0)
-            x = x / 255.0  # Normalize the image
-            predictions = model.predict(x)
-        except Exception:
-            app.logger.exception('Model inference failed')
             os.remove(filepath)
-            return 'Prediction temporarily unavailable', 503
-        if getattr(predictions, 'shape', None) != (1, 4) or not np.all(np.isfinite(predictions)):
-            os.remove(filepath)
-            return 'Invalid prediction output', 503
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            cleanup_failed = True
+            app.logger.error(
+                "Temporary upload cleanup failed: %s",
+                type(exc).__name__,
+            )
+
+    if cleanup_failed:
+        return 'Prediction temporarily unavailable', 503
+
+    if failure is not None:
+        return failure
+
+    try:
         class_index = np.argmax(predictions, axis=1)[0]
-        class_names = ['Normal', 'Ulcerative Colitis', 'Polyps', 'Esophagitis']
+
+        class_names = [
+            'Normal',
+            'Ulcerative Colitis',
+            'Polyps',
+            'Esophagitis',
+        ]
+
         predicted_class = class_names[class_index]
-        confidence = predictions[0][class_index]
-        
-        # Save prediction to MySQL database
+        confidence = float(predictions[0][class_index])
+
         if not save_prediction_to_db(
             filename='',  # Never retain the patient-provided original filename.
             predicted_class=predicted_class,
@@ -560,18 +1052,25 @@ def result():
             image_path='',
             username=username
         ):
-            os.remove(filepath)
             return 'Prediction could not be saved', 503
-        
-        result_text = f"Prediction: {predicted_class} with confidence {confidence:.2f}"
-        # Keep prediction metadata but never retain the medical image on disk.
-        try:
-            os.remove(filepath)
-        except OSError:
-            app.logger.warning('Unable to delete processed upload')
-        return render_template('result.html', result=result_text, is_logged_in=True)
-    
-    return redirect(url_for('predict'))
+
+    except Exception as exc:
+        app.logger.warning(
+            "Prediction persistence failed: %s",
+            type(exc).__name__,
+        )
+        return 'Prediction could not be saved', 503
+
+    result_text = (
+        f"Prediction: {predicted_class} "
+        f"with confidence {confidence:.2f}"
+    )
+
+    return render_template(
+        'result.html',
+        result=result_text,
+        is_logged_in=True,
+    )
 
 if __name__ == '__main__':
     # Print all registered routes for debugging

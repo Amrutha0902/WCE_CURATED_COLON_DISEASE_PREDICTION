@@ -1,6 +1,6 @@
 # WCE Colon Disease Prediction
 
-**A Flask + TensorFlow/Keras + MySQL demonstration application for four-class image classification, authenticated prediction history, analytics, and CSV reporting.**
+**Full-stack gastrointestinal image-classification research demo:** authenticated Flask application, TensorFlow/Keras VGG inference, user-scoped MySQL prediction history, analytics, CSV export, Redis-backed rate limiting, and verified GitHub Actions CI.
 
 > **Research/portfolio demonstration only. Not for clinical diagnosis, treatment decisions, or real patient care.** The saved model has not been independently clinically validated. A successful inference is not evidence of diagnostic accuracy.
 
@@ -10,22 +10,31 @@
 - Loads the saved `model_1/Vgg.h5` model through Keras with a **TensorFlow** backend and preprocesses images to 224 × 224 RGB, normalized to [0, 1].
 - Displays a predicted class and model output score; stores the result in MySQL with the authenticated username.
 - Provides user-scoped analytics with date filters and a downloadable CSV report.
-- Uses Flask-WTF CSRF protection, salted Werkzeug password hashes, session cookies, and a login rate limit.
+- Uses Flask-WTF CSRF protection, salted Werkzeug password hashes, per-IP and per-account login throttling, and a server-side session registry with expiry and revocation.
+- Supports hash-verified Linux Python 3.11 development/production dependency locks and container tests in CI.
 
 **Application class-label order:** `Normal`, `Ulcerative Colitis`, `Polyps`, `Esophagitis`. **This order is implemented in the code but must still be verified against the original training pipeline/model labels before interpreting predictions.** A model output score must not be described as a calibrated clinical probability.
 
 ## Architecture
 
-```text
-Browser (Flask templates, Chart.js)
-     | login / CSRF-protected upload
-     v
-Flask application (app.py)
-     |-- Auth/session/rate limiting
-     |-- Image validation -> Keras/TensorFlow -> saved VGG model
-     |-- Parameterized MySQL queries -> users / predictions
-     |-- Per-user analytics (Pandas) and CSV export
+```mermaid
+flowchart TD
+    Browser["Browser: Flask templates, Chart.js"] --> Flask["Flask app.py: auth, CSRF, upload, reports"]
+    Flask --> Sessions["SessionRegistry: expiry and revocation"]
+    Sessions --> Storage["Redis in production or local memory"]
+    Flask --> Limits["Flask-Limiter: login and inference throttling"]
+    Limits --> Storage
+    Flask --> Database["MySQL: accounts and user-scoped predictions"]
+    Flask --> Images["Pillow validation and image preprocessing"]
+    Images --> Model["TensorFlow/Keras saved VGG model"]
+    Model --> Database
+    Database --> Reports["Pandas analytics and CSV"]
+    Reports --> Browser
 ```
+
+**Authentication:** validate a doctor password hash → create a random server-side session ID bound to the username and current password-hash-derived fingerprint → recheck the registry and account on protected requests → revoke the entry on POST logout. Password resets invalidate previously issued sessions through the changed account fingerprint. In-memory storage is process-local; Redis can support shared sessions.
+
+**Prediction:** authenticated CSRF-protected upload → file type/size/dimension checks → 224 × 224 RGB preprocessing → bounded per-process inference → output validation → user-scoped MySQL persistence → analytics and CSV reporting. Temporary files are removed on the normal processing path, but cleanup failure is possible.
 
 | Layer | Technologies |
 | --- | --- |
@@ -34,48 +43,73 @@ Flask application (app.py)
 | ML inference | TensorFlow 2.21.0, Keras, NumPy, Pillow, saved VGG model |
 | Persistence and reporting | MySQL 8, mysql-connector-python, Pandas |
 | Infrastructure | Docker, Gunicorn, Redis |
-| Quality checks | pytest, GitHub Actions, pip-audit |
+| Quality checks | pytest, GitHub Actions, pip-audit, Bandit |
 
-The exact dependency constraints are in [requirements.txt](requirements.txt); do not use old JAX installation instructions.
+Dependencies are defined in [requirements-runtime.in](requirements-runtime.in), [requirements-dev.in](requirements-dev.in), [requirements-production.in](requirements-production.in) and [requirements-security.in](requirements-security.in). Hash-verified Linux Python 3.11 locks are [development](requirements-linux-py311-dev.lock) and [production](requirements-linux-py311-production.lock). [requirements.txt](requirements.txt) is a legacy compatibility list of ranges; do not use it for reproducible CI/container installs. TensorFlow—not JAX—is the inference backend.
 
-## Local setup (Windows PowerShell)
+## Getting started
 
-1. Install **Python 3.11** and MySQL 8. Clone the repository:
+**Setup verification matrix**
 
-   ```powershell
-   git clone https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION.git
-   cd WCE_CURATED_COLON_DISEASE_PREDICTION
-   py -3.11 -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   python -m pip install -r requirements.txt
-   ```
+| Environment | Dependency source | Verification |
+| --- | --- | --- |
+| Linux / WSL, Python 3.11 | `requirements-linux-py311-dev.lock` | Hash-verified installation and local 361-test subset; Linux GitHub CI passed |
+| Linux Docker container, Python 3.11 | `requirements-linux-py311-production.lock` | Build and startup verified in GitHub CI |
+| Windows PowerShell, Python 3.12 | `requirements-windows-py312-hashed.lock` | Generated lock; full hash installation and regression verification **not rechecked in this review** |
+| Windows PowerShell, Python 3.11 | `requirements.txt` | Legacy non-reproducible installation path only |
 
-2. Initialize a **new, disposable local database** with `setup_database.sql` using a trusted MySQL administrator. The script creates `colon_disease_db` and the `users` and `predictions` tables; it **does not seed a doctor account**. Create a separate least-privilege application database user rather than running Flask as MySQL root. **Do not run the setup or migration scripts against an existing database without reviewing them and backing up first.**
+Until merged into `main`, clone the tested feature branch:
 
-3. Create `.env` locally (never commit it), using `.env.example` as a reference. Configure:
+```bash
+git clone --branch feature/wce-security-reliability https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION.git
+cd WCE_CURATED_COLON_DISEASE_PREDICTION
+```
 
-   ```dotenv
-   DB_HOST=localhost
-   DB_USER=your_restricted_app_user
-   DB_PASSWORD=your_unique_database_password
-   DB_NAME=colon_disease_db
-   FLASK_SECRET_KEY=your_unique_random_signing_secret
-   WCE_PRODUCTION=false
-   RATELIMIT_STORAGE_URI=memory://
-   COOKIE_SECURE=false
-   WCE_ALLOW_SELF_SIGNUP=false
-   KERAS_BACKEND=tensorflow
-   ```
+### Linux / WSL — verified Python 3.11 path
 
-   Generate `FLASK_SECRET_KEY` locally with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. The application loads `.env` through `python-dotenv`. Use `COOKIE_SECURE=false` **only for localhost HTTP development**; use secure cookies with HTTPS in a properly configured deployment.
+Install Python 3.11 and its virtual-environment support, then:
 
-4. Confirm that `model_1/Vgg.h5` is available, then start the development server:
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --require-hashes -r requirements-linux-py311-dev.lock
+python -m pip check
+```
 
-   ```powershell
-   python app.py
-   ```
+The tested WSL environment used a Python 3.11.18 interpreter installed through `uv`. Its default system `python3` was *not* Python 3.11, so use an explicitly selected interpreter. An equivalent managed virtual environment from `uv` is appropriate.
 
-   Open `http://127.0.0.1:5000`. No default credentials are provided. Public doctor signup is **disabled by default**. `WCE_ALLOW_SELF_SIGNUP=true` is **only for an isolated disposable demo**, not real healthcare account provisioning. Existing plaintext-password accounts require a trusted administrative reset; see [SECURITY.md](SECURITY.md).
+### Windows PowerShell — Python 3.12 lock (not fully revalidated)
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --require-hashes -r requirements-windows-py312-hashed.lock
+python -m pip check
+```
+
+Validate that the lock is installable on your particular Windows/Python setup before describing it as a supported, tested deployment path.
+
+### Database and environment configuration
+
+1. Inspect `setup_database.sql`, then initialize a **new disposable MySQL 8 database** with a trusted administrator. Do **not** execute setup scripts or migrations on an existing database without inspecting them and taking a backup. Provision a restricted account with only required privileges; never use MySQL `root` as the app account. No default doctor account is seeded.
+2. Create an untracked `.env` based on [.env.example](.env.example). For **isolated localhost HTTP development only**, override the production template:
+
+```dotenv
+DB_HOST=localhost
+DB_USER=your_restricted_app_user
+DB_PASSWORD=your_unique_database_password
+DB_NAME=colon_disease_db
+FLASK_SECRET_KEY=your_unique_random_signing_secret
+WCE_PRODUCTION=false
+RATELIMIT_STORAGE_URI=memory://
+COOKIE_SECURE=false
+WCE_ALLOW_SELF_SIGNUP=false
+KERAS_BACKEND=tensorflow
+```
+
+Generate the signing key with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Never commit `.env`, real credentials, or medical images. Memory-backed rate limits and sessions are single-process demo settings and **not appropriate for multi-worker production**.
+
+3. Ensure `model_1/Vgg.h5` exists, then run `python app.py` and visit `http://127.0.0.1:5000`. Public doctor signup is off by default; enabling `WCE_ALLOW_SELF_SIGNUP=true` is appropriate only for an isolated disposable demo. Legacy plaintext-password accounts require trusted administrator reset; see [SECURITY.md](SECURITY.md).
 
 ## Main routes
 
@@ -103,47 +137,28 @@ The exact dependency constraints are in [requirements.txt](requirements.txt); do
 
 ## Testing and CI
 
-The production-readiness branch defines a seven-job workflow at [GitHub Actions](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions):
+**Verified baseline:** commit `e8c74ed`, branch `feature/wce-security-reliability`, [Security regression checks #123, run 47543597277](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47543597277) (December 5, 2026). **Seven of seven jobs passed** in 2 minutes 24 seconds. Mandatory pytest groups used `--require-no-skips`.
 
-| Job | What it verifies |
-| --- | --- |
-| `dependency-audit` | Dependency vulnerability scanning |
-| `static-security-checks` | Flask request-level checks with isolated substitutes and source-level assertions |
-| `mysql-integration` | Real queries, password hashing and user-scoped inserts against disposable MySQL 8 |
-| `model-smoke` | Real saved-model deserialization and synthetic CPU inference with TensorFlow |
-| `full-e2e` | Synthetic-image HTTP upload, real VGG inference, login, disposable MySQL persistence and analysis |
-| `redis-integration` | Shared rate limits, failure handling and production configuration guards |
-| `docker-build` | Compose validation, image build, container startup, non-root execution and Redis connectivity |
+| CI test job | Tests passed |
+| --- | ---: |
+| `static-security-checks`: security, sessions and infrastructure safety | 359 |
+| `mysql-integration`: disposable database and restricted account | 11 |
+| `redis-integration`: shared throttling and failure handling | 14 |
+| `model-smoke`: real TensorFlow/VGG inference | 2 |
+| `full-e2e`: synthetic HTTP → VGG → disposable MySQL | 1 |
+| **Total** | **387** |
 
-Live Redis integration and Docker runtime verification passed in GitHub Actions workflow #114.
+The two additional successful jobs audited both Linux locks for known vulnerabilities (`dependency-audit`) and validated the production image, container startup, basic HTTP readiness, non-root execution and Redis connectivity (`docker-build`). Bandit identified no issues in its configured scope. The 359-test suite emitted **one non-failing image-validation warning**. These results do **not** establish clinical accuracy, complete security or production infrastructure readiness.
 
-**All seven CI jobs passed for commit 92dc472 in workflow #114.** Check the latest [GitHub Actions runs](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions) for the exact commit and current results. Passing CI does not establish clinical efficacy or constitute a full penetration test.
+Run local non-integration suites after installing the Linux Python 3.11 development lock:
 
-For local regression testing, run each test group separately:
-
-```powershell
-$env:WCE_PRODUCTION = "false"
-$env:RATELIMIT_STORAGE_URI = "memory://"
-$env:WCE_MYSQL_TEST = "0"
-$env:WCE_E2E_TEST = "0"
-$env:WCE_REDIS_TEST = "0"
-
+```bash
 python -m pip check
-python -m pytest -q tests/test_flask_security.py tests/test_security_contract.py
-python -m pytest -q tests/test_model_smoke.py
+python -m pytest --require-no-skips -q tests/test_flask_security.py tests/test_security_contract.py tests/test_infrastructure_safety.py tests/test_session_registry.py
+python -m pytest --require-no-skips -q tests/test_model_smoke.py
 ```
 
-### Local verification results
-
-- Flask security tests: 13 passed.
-- Static security tests: 7 passed.
-- Real MySQL integration: 2 passed.
-- Real VGG model smoke test: 1 passed.
-- Synthetic-image HTTP-to-MySQL E2E: 1 passed.
-- Dependency consistency: no broken requirements.
-- Redis integration: 5 tests passed in GitHub Actions.
-
-MySQL and E2E tests require explicit opt-in flags and the disposable database colon_disease_db_test. Redis tests require an isolated Redis service. Never run integration tests against production data.
+Real MySQL and Redis tests need the dedicated disposable CI services, appropriate opt-in flags and `tests/conftest.py` safeguards. Never run integration tests against personal or production data.
 
 ## Docker demo (localhost only)
 
@@ -154,7 +169,7 @@ docker compose config
 docker compose up --build
 ```
 
-Visit `http://127.0.0.1:8000`. **Do not expose this demo to the public Internet or use patient data.** Container runtime validation passed in GitHub Actions workflow #114. Persistent MySQL volumes are not automatically migrated.
+Visit `http://127.0.0.1:8000`. **Do not expose this demo to the public Internet or use patient data.** Container runtime validation passed in GitHub Actions workflow #123. Persistent MySQL volumes are not automatically migrated.
 
 ## Dataset sources and attribution
 
@@ -184,11 +199,11 @@ The hardened application improves credential configuration, password hashing, CS
 - Legacy plaintext-password accounts need verified reset/re-provisioning; no public doctor credential verification workflow exists.
 - Production mode (`WCE_PRODUCTION=true`) requires a Redis `RATELIMIT_STORAGE_URI`, secure cookies, and disabled self-signup. The limiter has no in-memory fallback; a Redis outage may cause request failures rather than bypassing throttling. Development mode may use in-memory storage, which is unsuitable for multi-worker production use.
 - Uploads have an 8 MiB request limit and configured image-dimension checks (20 million pixels; 8192 pixels per edge), but these do not guarantee hard CPU/memory/inference limits. Temporary uploads are deleted on the normal completion path; deletion failures, legacy stored images, and retention/access policies still need review.
-- Model class mapping, clinical performance, privacy controls, and running-container security require further validation.
+- Model class mapping, clinical performance, medical-data privacy and **real-world deployment infrastructure** remain unverified; Docker startup was validated only inside isolated GitHub CI.
 
 See [SECURITY.md](SECURITY.md) and [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md) for details.
 
-**Status: Locally tested portfolio/research demo. All seven production-readiness CI jobs passed. Not a medical device or clinical decision-support system.**
+**Status:** 387 mandatory regression tests and seven GitHub CI jobs passed on the cited feature-branch commit. Research/portfolio demo only; not a medical device or clinical decision-support system.
 
 ## Repository cleanup
 
@@ -197,6 +212,6 @@ See [SECURITY.md](SECURITY.md) and [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTAT
 - Preserved the primary Flask application and VGG16 model.
 - Preserved all three training notebooks with their original cell sources.
 - Removed 64 stored notebook outputs and reset execution counts.
-- Verified all 24 local regression tests after cleanup.
+- The earlier cleanup was validated against a 24-test legacy suite; the current release evidence is the 387-test CI run above.
 - Historical Git copies of removed assets may still exist.
 - Live Redis, Docker runtime and dependency vulnerability checks passed in CI.

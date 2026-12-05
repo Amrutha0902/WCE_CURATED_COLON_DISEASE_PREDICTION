@@ -24,23 +24,27 @@ This application is not clinically validated and must not be used for medical di
 | Testing | pytest |
 | CI | GitHub Actions, pip-audit |
 
-Dependency constraints are maintained in requirements.txt.
+Current inputs are `requirements-runtime.in`, `requirements-dev.in`, `requirements-production.in` and `requirements-security.in`; hash-verified Linux Python 3.11 development/production locks are used for reproducible CI/container installs. `requirements.txt` is a legacy compatibility file.
 
 ## 3. System Architecture
 
-Browser
-    |
-    v
-Flask application
-    |
-    +-- Authentication and session management
-    +-- CSRF protection and rate limiting
-    +-- Image validation and preprocessing
-    +-- TensorFlow/Keras inference
-    +-- MySQL persistence
-    +-- User-scoped analytics and CSV reporting
+```mermaid
+flowchart TD
+    Browser["Browser / Chart.js"] --> Flask["Flask app.py"]
+    Flask --> Auth["Password-hash authentication and CSRF"]
+    Auth --> Sessions["SessionRegistry"]
+    Flask --> Limiter["Flask-Limiter"]
+    Sessions --> Shared["Redis in production or in-process memory locally"]
+    Limiter --> Shared
+    Flask --> MySQL["MySQL: users and predictions"]
+    Flask --> Upload["Pillow validation and image preprocessing"]
+    Upload --> VGG["TensorFlow/Keras saved VGG"]
+    VGG --> MySQL
+    MySQL --> Reports["Pandas analytics and CSV"]
+    Reports --> Browser
+```
 
-Production-mode rate limiting uses Redis.
+**Trust boundaries:** Browser identity is insufficient by itself: protected routes verify server-side registry state and the current doctor account fingerprint. Production configuration uses a shared Redis URL for rate limiting and session state, while local `memory://` is process-local. User records and prediction history persist in MySQL; the VGG model loads from `model_1/Vgg.h5` on application import.
 
 ## 4. Core Application Workflow
 
@@ -88,26 +92,17 @@ Legacy records may contain sensitive information and require separate review.
 
 Database operations in reviewed application paths use parameterized queries.
 
-## 7. Security Controls
+## 7. Security Controls and Session Lifecycle
 
-- Salted password hashing.
-- CSRF protection for browser POST requests.
-- Login rate limiting.
-- Authenticated prediction and reporting workflows.
-- User-scoped prediction history.
-- Account validity checks for protected access.
-- POST-only CSRF-protected logout.
-- Secure session cookies in production mode.
-- Eight-hour permanent-session lifetime.
-- Generic client-facing exception responses.
-- Basic HTTP security headers.
-- Random temporary upload filenames.
-- Eight MiB request limit.
-- Maximum image size of 20 million pixels.
-- Maximum image dimension of 8192 pixels per edge.
-- Disabled unverified self-registration by default.
+- **Authenticate:** validate doctor credentials against Werkzeug password hashes; use per-IP and per-account login throttling and generic failure responses.
+- **Create:** use `secrets.token_hex(32)` to generate a 256-bit session identifier and bind the username to a current password-hash-derived fingerprint.
+- **Validate:** on protected requests, recheck both registry entry and database account fingerprint. Registry storage keys are SHA-256-derived; binding comparison is constant-time.
+- **Revoke/expire:** CSRF-protected POST logout explicitly revokes the server-side entry; default expiry is eight hours. Password hash changes invalidate old fingerprints. Redis permits shared state across workers; local memory does not.
+- **Protect upload and inference:** 8 MiB request cap, JPEG/PNG file validation, 20-million-pixel and 8192-per-edge limits, random temporary names, 224 × 224 RGB input normalization and shape/finite-value/softmax output checks. An in-process semaphore limits concurrent inference per worker; this is **not** a strict global resource limit.
+- **Protect data:** parameterized SQL, user-scoped analytics and CSV export, minimized persisted file metadata, `HttpOnly`/`SameSite=Lax` cookies and `Secure` cookies when production mode is configured.
+- **Handle failures:** storage outages can prevent authentication or inference; they do not silently grant access. Upload cleanup failure, old retained records and backend availability risks remain.
 
-These controls do not constitute a complete penetration test.
+These are engineering controls, not penetration testing, clinical certification or a guarantee of resource isolation.
 
 ## 8. Environment Configuration
 
@@ -141,39 +136,38 @@ The Compose demonstration is not intended for public deployment.
 
 CI includes image construction, production-mode startup, non-root execution and Redis connectivity checks.
 
-The newly added runtime checks passed in GitHub Actions workflow #114.
+Container build, production-mode startup, HTTP readiness, non-root execution and Redis connectivity passed in [workflow #123](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47543597277); this is **not** a full production infrastructure assessment.
 
 ## 10. Testing and Quality Assurance
 
-Local engineering verification:
+GitHub Actions [Security regression checks #123](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47543597277) verified commit `e8c74ed` on December 5, 2026. Linux CI uses Python 3.11; the locally verified WSL environment used Python 3.11.18. The Windows Python 3.12 hashed lock exists but was not independently reverified as part of this review.
 
-| Test group | Result |
-| --- | --- |
-| Flask security | 13 passed |
-| Static security contracts | 7 passed |
-| Real MySQL integration | 2 passed |
-| Real VGG inference | 1 passed |
-| HTTP-to-MySQL end-to-end | 1 passed |
-| Total | 24 passed |
-| Redis integration | 5 tests passed in CI |
+| Test suite | Passed |
+| --- | ---: |
+| Security, session and infrastructure checks | 359 |
+| Real MySQL integration | 11 |
+| Redis integration | 14 |
+| Real model smoke tests | 2 |
+| Synthetic HTTP → VGG → MySQL end-to-end | 1 |
+| **Total** | **387** |
 
-Local regression testing was performed using Python 3.12.10 on Windows.
+Mandatory tests used `--require-no-skips`; the 359-test group emitted one non-failing image-validation warning. The MySQL and Redis test jobs use disposable services and test-only credentials, and `tests/conftest.py` prevents unexpected production data access during opt-in integration tests.
 
-CI targets Python 3.11 on Linux.
+### Dependency and supply-chain validation
+
+- `requirements-runtime.in` — application runtime constraints.
+- `requirements-dev.in` — runtime and pytest testing dependencies.
+- `requirements-production.in` — runtime and Gunicorn.
+- `requirements-security.in` — security tooling.
+- `requirements-linux-py311-dev.lock` and `requirements-linux-py311-production.lock` — hash-verified Linux Python 3.11 locks.
+- `requirements-windows-py312-hashed.lock` — generated Windows Python 3.12 lock; independent validation pending.
+- `requirements.txt` — legacy non-reproducible compatibility constraints.
+
+Both Linux lock vulnerability audits reported no known vulnerabilities. Bandit reported no issues in its configured scan.
 
 ## 11. Continuous Integration
 
-The workflow defines seven jobs:
-
-- dependency-audit
-- static-security-checks
-- mysql-integration
-- model-smoke
-- full-e2e
-- redis-integration
-- docker-build
-
-All seven CI jobs passed for commit 92dc472 in workflow #114.
+Seven jobs all passed in [run 47543597277](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47543597277): `dependency-audit`, `static-security-checks`, `mysql-integration`, `model-smoke`, `full-e2e`, `redis-integration`, `docker-build`. Docker verification covers image construction and basic isolated startup, but not hardened production hosting, backups, external secrets or medical compliance.
 
 ## 12. Repository Structure
 
@@ -184,7 +178,11 @@ All seven CI jobs passed for commit 92dc472 in workflow #114.
 - tests/: Automated test suites.
 - scripts/: Evaluation and administrative utilities.
 - migrations/: Database migration scripts.
-- requirements.txt: Application dependencies.
+- requirements-runtime.in, requirements-dev.in, requirements-production.in, requirements-security.in: dependency specifications.
+- requirements-linux-py311-*.lock: hash-verified Linux dependency locks.
+- requirements-windows-py312-hashed.lock: generated Windows 3.12 lock, verification pending.
+- requirements.txt: legacy compatibility constraints.
+- session_registry.py: server-side session storage, expiry, binding and revocation.
 - Dockerfile: Application container definition.
 - compose.yaml: Local demonstration environment.
 - .github/workflows/: CI configuration.
@@ -198,7 +196,7 @@ All seven CI jobs passed for commit 92dc472 in workflow #114.
 - Production HTTPS and trusted proxy configuration.
 - Medical-data retention and privacy governance.
 - Isolated inference with hard resource limits.
-- Live Redis and Docker runtime verification.
+- Assessment of real deployment infrastructure beyond isolated Redis and Docker CI verification.
 - Production infrastructure security assessment.
 - Independent penetration testing.
 
@@ -219,6 +217,6 @@ Dataset attribution and evaluation instructions are maintained in README.md.
 - Preserved the primary Flask application and VGG16 model.
 - Preserved all three training notebooks with their original cell sources.
 - Removed 64 stored notebook outputs and reset execution counts.
-- Verified all 24 local regression tests after cleanup.
+- Earlier cleanup passed a legacy 24-test suite; the current release baseline is the verified 387-test CI run.
 - Historical Git copies of removed assets may still exist.
 - Live Redis, Docker runtime and dependency vulnerability checks passed in CI.
