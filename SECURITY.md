@@ -30,13 +30,13 @@ External deployment credentials, historical database access and incident impact 
 
 | Control | Implementation status |
 | --- | --- |
-| Password hashing | Implemented and locally tested |
+| Password hashing | Werkzeug hashes verified in tests and disposable MySQL integration |
 | CSRF protection | Implemented and locally tested |
-| Login rate limiting | Local behavior tested |
+| Login and inference throttling | Per-IP login limits, per-account protection and inference throttling verified in regression tests |
 | Shared Redis rate limiting | Configured; integration tests passed in CI |
 | Redis failure handling | Configured without memory fallback |
 | Secure session cookies | Required in production mode |
-| Session lifetime | Eight hours for permanent sessions |
+| Server-side session registry | 256-bit random IDs, SHA-256-derived storage keys, username/password-hash fingerprint binding, constant-time comparison, eight-hour TTL, logout revocation |
 | Account validity checks | Locally tested |
 | POST-only logout | Locally tested |
 | User-scoped reporting | Locally tested |
@@ -47,7 +47,14 @@ External deployment credentials, historical database access and incident impact 
 | Prediction metadata minimization | Implemented |
 | Public doctor registration | Disabled by default |
 | Non-root Docker execution | Configured; runtime verification passed in CI |
-| Dependency vulnerability scanning | Passed in CI workflow #114 |
+| Dependency vulnerability scanning | Both Linux lock audits found no known vulnerabilities in workflow #123 |
+| Static security analysis | Bandit found no issues within the configured scan scope in workflow #123 |
+
+### Server-side session design
+
+Flask's signed session cookie carries a session reference and authentication metadata, but it is **not** the sole authorization authority. `SessionRegistry` generates 32 random bytes (`secrets.token_hex(32)`), indexes entries by SHA-256-derived storage keys, and binds each entry to the canonical username and a fingerprint derived using HMAC-SHA256 from the current stored password hash and the Flask signing secret. Protected requests confirm the account and the registry entry. Constant-time comparisons are used for binding validation. Password changes invalidate previously issued session fingerprints; POST logout removes the registry entry. Default expiry is eight hours.
+
+Process-local memory uses a lock and monotonic expiry; Redis (`redis://` or `rediss://`) stores shared entries with a TTL and allows cross-process invalidation. **Process-local sessions cannot be shared across Gunicorn workers.** Redis failures do not silently become successful authorizations. Although password reset invalidates the fingerprint, old registry records can remain stored until expiry. Deployment-level revocation, monitoring, scaling and Redis availability still need operational validation.
 
 ## 4. Production Configuration
 
@@ -129,25 +136,22 @@ The example 90-day period is not a healthcare retention recommendation.
 
 The utility does not automatically remove image files, user accounts or backups.
 
-## 8. Security Verification
+## 8. Security verification
 
-Local engineering results:
+**Verified baseline:** [Security regression checks #123, run 47543597277](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47543597277), December 5, 2026, on commit `e8c74ed` / `feature/wce-security-reliability`. **7/7 CI jobs succeeded**.
 
-| Test suite | Result |
-| --- | --- |
-| Flask security | 13 passed |
-| Static security contracts | 7 passed |
-| Real MySQL integration | 2 passed |
-| Real model smoke test | 1 passed |
-| Full HTTP-to-MySQL E2E | 1 passed |
-| Total | 24 passed |
-| Redis integration | 5 tests passed in CI |
+| Mandatory test suite | Passed |
+| --- | ---: |
+| Security, session registry and infrastructure safety | 359 |
+| Disposable MySQL integration with restricted credentials | 11 |
+| Redis integration | 14 |
+| Real VGG model smoke | 2 |
+| Synthetic end-to-end HTTP/model/MySQL | 1 |
+| **Total** | **387** |
 
-Dependency consistency checks reported no broken requirements.
+All required pytest suites used `--require-no-skips`; the security suite logged one non-failing Pillow validation warning. Both Linux lock audits identified no known vulnerabilities, Bandit reported no issues in its configured source scan, and the Docker CI job verified image build, isolated startup, HTTP readiness, non-root execution and Redis connectivity. Passing CI does not certify the system against undiscovered vulnerabilities, clinical risk or production threats.
 
-The latest CI workflow includes dependency auditing, Redis integration and Docker runtime validation.
-
-These new checks must execute successfully before their behavior can be considered verified.
+`tests/conftest.py` disables `.env` loading during pytest, sets isolated environment values, rejects non-disposable MySQL schemas/administrative DB users for opt-in tests, and restricts Redis integration to the dedicated CI database 15. These guardrails are not a substitute for deployment access controls.
 
 ## 9. Outstanding Security and Operational Risks
 
@@ -159,15 +163,13 @@ These new checks must execute successfully before their behavior can be consider
 | High | Establish medical-data privacy and retention governance |
 | High | Isolate inference with hard resource limits |
 | High | Monitor Redis availability and validate failure handling in deployment |
-| High | Verify container runtime and deployment infrastructure |
+| High | Assess real deployment infrastructure beyond isolated CI Docker checks |
 | Medium | Configure trusted proxies, HTTPS and operational monitoring |
 | Medium | Conduct independent penetration testing |
 | Low | Review CI action versions and dependency maintenance |
 
 ## 10. Release Status
 
-Local regression verification has passed.
-
-The latest production-readiness branch requires successful GitHub Actions execution and final review before merging.
+All 387 tests and seven CI jobs passed on the verified feature branch. Final documentation, independent engineering review and CI rerun after documentation changes are still required before merge.
 
 Passing engineering tests does not establish clinical efficacy, regulatory compliance or complete production security.
