@@ -8,6 +8,7 @@ on:
       - security/post-audit-remediation-2026
       - feature/wce-production-readiness
       - feature/wce-security-reliability
+      - feature/wce-model-integration
 
 permissions:
   contents: read
@@ -41,7 +42,7 @@ jobs:
       - name: Run Bandit security scan
         run: python -m bandit -r . -x ./tests,./.venv,./venv,./.git
       - name: Run source safety checks
-        run: python -m pytest --require-no-skips -q tests/test_security_contract.py tests/test_flask_security.py tests/test_infrastructure_safety.py tests/test_session_registry.py
+        run: python -m pytest --require-no-skips -q tests/test_security_contract.py tests/test_flask_security.py tests/test_infrastructure_safety.py tests/test_session_registry.py tests/test_model_configuration.py
 
   mysql-integration:
     runs-on: ubuntu-latest

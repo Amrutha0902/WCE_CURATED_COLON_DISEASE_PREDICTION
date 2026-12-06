@@ -1,0 +1,24 @@
+{
+  "architecture": "Frozen VGG16 + GAP + Dense classifier",
+  "random_seed": 42,
+  "training_images": 3693,
+  "validation_images": 791,
+  "test_images_processed": 0,
+  "epochs_completed": 16,
+  "best_epoch": 11,
+  "training_accuracy": 0.9989168643951416,
+  "training_loss": 0.004861534107476473,
+  "validation_accuracy": 0.984829306602478,
+  "validation_loss": 0.05904459208250046,
+  "elapsed_seconds": 8.04,
+  "manifest_sha256": "e1d2d4b2cbd1a443953f1df17f52139fdbeb611e92dbe7cfc28070c13d91725d",
+  "classifier_sha256": "eb2d664b76407cbc5cf98f3b4b4ca0a2e7f55b305ef61225b7b1fc3101a5ce6d",
+  "class_mapping": {
+    "0_normal": 0,
+    "1_ulcerative_colitis": 1,
+    "2_polyps": 2,
+    "3_esophagitis": 3
+  },
+  "preprocessing": "vgg16.preprocess_input",
+  "resize_interpolation": "bicubic"
+}

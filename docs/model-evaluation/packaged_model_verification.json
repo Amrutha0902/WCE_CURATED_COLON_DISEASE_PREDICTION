@@ -1,0 +1,15 @@
+{
+  "model_sha256": "77a6670b305586817d78a2bd01aceefe6b41874d1d3e84e64796d0987ab76935",
+  "images_verified": 791,
+  "correct_predictions": 779,
+  "test_accuracy": 0.9848293299620733,
+  "macro_f1": 0.9856556908804242,
+  "prediction_parity_mismatches": 0,
+  "maximum_probability_difference": 4.172325134277344e-07,
+  "tensorflow_version": "2.21.0",
+  "numpy_version": "1.26.4",
+  "elapsed_minutes": 4.1,
+  "clinical_validation": false,
+  "patient_level_independence_verified": false,
+  "mismatches": []
+}

@@ -98,10 +98,49 @@ DB_CONFIG.update({
     "autocommit": False,
 })
 
-# Load your model
-model = load_model(str(Path(__file__).resolve().parent / 'model_1' / 'Vgg.h5'), compile=False)
+# Select a trusted, locally provisioned model.
+MODEL_VARIANTS = {
+    "legacy": ("Vgg.h5", "nearest"),
+    "v1": ("WCE_VGG16_v1.keras", "bicubic"),
+}
 
-print('Model Loaded!')
+MODEL_VERSION = os.getenv("WCE_MODEL_VERSION", "legacy")
+
+if MODEL_VERSION not in MODEL_VARIANTS:
+    raise RuntimeError("Unsupported WCE_MODEL_VERSION")
+
+MODEL_FILENAME, MODEL_INTERPOLATION = MODEL_VARIANTS[MODEL_VERSION]
+
+MODEL_PATH = (
+    Path(__file__).resolve().parent
+    / "model_1"
+    / MODEL_FILENAME
+)
+
+if MODEL_VERSION == "v1":
+    expected_hash = (
+        "77a6670b305586817d78a2bd01aceefe6"
+        "b41874d1d3e84e64796d0987ab76935"
+    )
+
+    if not MODEL_PATH.is_file():
+        raise RuntimeError("Configured inference model is missing")
+
+    with MODEL_PATH.open("rb") as model_file:
+        actual_hash = hashlib.file_digest(
+            model_file, "sha256"
+        ).hexdigest()
+
+    if not hmac.compare_digest(actual_hash, expected_hash):
+        raise RuntimeError("Inference model integrity check failed")
+
+model = load_model(
+    str(MODEL_PATH),
+    compile=False,
+    safe_mode=True
+)
+
+print(f"Model Loaded: {MODEL_VERSION}")
 
 # Database Connection Function
 def get_db_connection():
@@ -962,7 +1001,10 @@ def result():
         if failure is None:
             try:
                 img = load_img(
-                    filepath, target_size=(224, 224)
+                    filepath,
+                    target_size=(224, 224),
+                    color_mode="rgb",
+                    interpolation=MODEL_INTERPOLATION
                 )
 
                 try:

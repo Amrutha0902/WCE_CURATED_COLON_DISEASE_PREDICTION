@@ -7,7 +7,7 @@
 ## What it does
 
 - Accepts JPG, JPEG, or PNG image uploads from an authenticated session, with an 8 MiB request limit and basic image validation.
-- Loads the saved `model_1/Vgg.h5` model through Keras with a **TensorFlow** backend and preprocesses images to 224 × 224 RGB, normalized to [0, 1].
+- Supports the legacy model and optionally provisioned v1 model through Keras with a **TensorFlow** backend and preprocesses images to 224 × 224 RGB, normalized to [0, 1].
 - Displays a predicted class and model output score; stores the result in MySQL with the authenticated username.
 - Provides user-scoped analytics with date filters and a downloadable CSV report.
 - Uses Flask-WTF CSRF protection, salted Werkzeug password hashes, per-IP and per-account login throttling, and a server-side session registry with expiry and revocation.
@@ -53,15 +53,15 @@ Dependencies are defined in [requirements-runtime.in](requirements-runtime.in), 
 
 | Environment | Dependency source | Verification |
 | --- | --- | --- |
-| Linux / WSL, Python 3.11 | `requirements-linux-py311-dev.lock` | Hash-verified installation and local 361-test subset; Linux GitHub CI passed |
+| Linux / WSL, Python 3.11 | `requirements-linux-py311-dev.lock` | Hash-verified installation and local 369-test subset; Linux GitHub CI passed |
 | Linux Docker container, Python 3.11 | `requirements-linux-py311-production.lock` | Build and startup verified in GitHub CI |
-| Windows PowerShell, Python 3.12 | `requirements-windows-py312-hashed.lock` | Generated lock; full hash installation and regression verification **not rechecked in this review** |
+| Windows PowerShell, Python 3.12 | `requirements-windows-py312-hashed.lock` | Hash-verified installation, dependency consistency, v1 inference smoke test and authenticated MySQL E2E passed; 369-test Windows regression subset passed |
 | Windows PowerShell, Python 3.11 | `requirements.txt` | Legacy non-reproducible installation path only |
 
-Until merged into `main`, clone the tested feature branch:
+Clone the repository:
 
 ```bash
-git clone --branch feature/wce-security-reliability https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION.git
+git clone https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION.git
 cd WCE_CURATED_COLON_DISEASE_PREDICTION
 ```
 
@@ -78,7 +78,7 @@ python -m pip check
 
 The tested WSL environment used a Python 3.11.18 interpreter installed through `uv`. Its default system `python3` was *not* Python 3.11, so use an explicitly selected interpreter. An equivalent managed virtual environment from `uv` is appropriate.
 
-### Windows PowerShell — Python 3.12 lock (not fully revalidated)
+### Windows PowerShell — Python 3.12 lock (locally validated)
 
 ```powershell
 py -3.12 -m venv .venv
@@ -181,15 +181,54 @@ The model-training notebooks reference the [Curated Colon Dataset for Deep Learn
 
 **Licensing and provenance:** The supplied dataset description does not establish permission to redistribute individual medical images. All 14 legacy JPGs in the archived Flask `uploads/` directory failed byte-for-byte SHA256 matching against the locally downloaded dataset; this does not rule out transformed copies. The identified legacy uploads were removed from Git tracking and rewritten repository history. Previously downloaded copies and external backups may still exist. Do not commit patient images or identifying data.
 
-## Model evaluation (not yet completed)
+## Model evaluation
 
-The repository includes `scripts/evaluate_vgg.py`. It accepts a labeled CSV manifest with `image_path,label,patient_id` and an image root, and outputs accuracy, macro F1, per-class metrics and a confusion matrix:
+The retrained VGG16 model was evaluated on a reconstructed,
+group-aware held-out image-level test partition.
 
-```powershell
-python scripts/evaluate_vgg.py --manifest "path\to\test_manifest.csv" --image-root "path\to\test_images" --output "evaluation_report.json"
-```
+| Metric | Result |
+| --- | ---: |
+| Original dataset images | 6,000 |
+| Redundant exact copies excluded | 725 |
+| Retained unique images | 5,275 |
+| Held-out test images | 791 |
+| Test accuracy | 98.48% |
+| Macro F1-score | 98.57% |
+| Balanced accuracy | 98.56% |
+| Prediction parity mismatches | 0 |
 
-**No independently verified model accuracy, sensitivity, specificity or clinical claims are reported.** Before citing results, confirm model class order, data permissions, and patient-disjoint train/validation/test splits. Do not commit identifiable medical images, patient IDs or private reports.
+See the [Model Card](docs/model-evaluation/MODEL_CARD.md)
+and [Evaluation Evidence](docs/model-evaluation/).
+
+### Model selection
+
+- Default: WCE_MODEL_VERSION=legacy
+- Optional: WCE_MODEL_VERSION=v1
+- Required v1 artifact: model_1/WCE_VGG16_v1.keras
+- SHA-256 verification is required before v1 loading.
+- Missing or modified v1 artifacts are rejected.
+- New model weights are excluded from Git and default Docker builds.
+
+The v1 class mapping was verified against its training pipeline.
+Legacy artifact provenance remains unverified.
+
+The existing scripts/evaluate_vgg.py utility retains its
+patient-ID manifest requirement for independent evaluation.
+
+### Local regression verification
+
+369 mandatory tests passed, including eight new model
+configuration tests.
+
+The previous 387-test CI result remains historical evidence.
+
+### Limitations
+
+- Patient-level independence remains unverified.
+- Clinical validation has not been performed.
+- External dataset generalization remains untested.
+- Model redistribution permissions remain unverified.
+- Authenticated v1 MySQL E2E passed locally on Windows Python 3.12 using Flask's test client. Live production deployment remains unverified.
 
 ## Security status and limitations
 

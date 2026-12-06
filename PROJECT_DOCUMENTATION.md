@@ -44,7 +44,7 @@ flowchart TD
     Reports --> Browser
 ```
 
-**Trust boundaries:** Browser identity is insufficient by itself: protected routes verify server-side registry state and the current doctor account fingerprint. Production configuration uses a shared Redis URL for rate limiting and session state, while local `memory://` is process-local. User records and prediction history persist in MySQL; the VGG model loads from `model_1/Vgg.h5` on application import.
+**Trust boundaries:** Browser identity is insufficient by itself: protected routes verify server-side registry state and the current doctor account fingerprint. Production configuration uses a shared Redis URL for rate limiting and session state, while local `memory://` is process-local. User records and prediction history persist in MySQL; the configured VGG model loads on application import.
 
 ## 4. Core Application Workflow
 
@@ -61,7 +61,24 @@ flowchart TD
 
 ## 5. Model Inference
 
-Model artifact: model_1/Vgg.h5
+Supported model configurations:
+
+| Version | Artifact | Resize |
+| --- | --- | --- |
+| legacy (default) | model_1/Vgg.h5 | Nearest |
+| v1 | model_1/WCE_VGG16_v1.keras | Bicubic |
+
+The v1 artifact embeds VGG16 preprocessing and requires
+SHA-256 integrity verification before loading.
+
+Held-out test accuracy: 98.48%.
+Macro F1-score: 98.57%.
+Packaged prediction mismatches: 0 of 791.
+
+See [Model Card](docs/model-evaluation/MODEL_CARD.md).
+
+Patient-level independence and clinical validation
+remain unverified.
 
 Runtime: TensorFlow with Keras.
 
@@ -140,7 +157,7 @@ Container build, production-mode startup, HTTP readiness, non-root execution and
 
 ## 10. Testing and Quality Assurance
 
-GitHub Actions [Security regression checks #123](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47543597277) verified commit `e8c74ed` on December 5, 2026. Linux CI uses Python 3.11; the locally verified WSL environment used Python 3.11.18. The Windows Python 3.12 hashed lock exists but was not independently reverified as part of this review.
+GitHub Actions [Security regression checks #123](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47543597277) verified commit `e8c74ed` on December 5, 2026. Linux CI uses Python 3.11; the locally verified WSL environment used Python 3.11.18. The Windows Python 3.12 hashed lock was subsequently validated through hash-verified installation, dependency checks, 369 regression tests and authenticated v1 MySQL E2E testing.
 
 | Test suite | Passed |
 | --- | ---: |
@@ -160,10 +177,15 @@ Mandatory tests used `--require-no-skips`; the 359-test group emitted one non-fa
 - `requirements-production.in` — runtime and Gunicorn.
 - `requirements-security.in` — security tooling.
 - `requirements-linux-py311-dev.lock` and `requirements-linux-py311-production.lock` — hash-verified Linux Python 3.11 locks.
-- `requirements-windows-py312-hashed.lock` — generated Windows Python 3.12 lock; independent validation pending.
+- `requirements-windows-py312-hashed.lock` — Windows Python 3.12 lock; hash-verified installation, dependency consistency, 369-test regression subset and v1 E2E passed.
 - `requirements.txt` — legacy non-reproducible compatibility constraints.
 
 Both Linux lock vulnerability audits reported no known vulnerabilities. Bandit reported no issues in its configured scan.
+
+### Model integration regression results
+
+369 local tests passed, including eight model configuration tests.
+Authenticated v1 MySQL end-to-end testing passed on Windows Python 3.12 in 15.03 seconds. Test database cleanup was independently verified.
 
 ## 11. Continuous Integration
 
@@ -180,7 +202,7 @@ Seven jobs all passed in [run 47543597277](https://github.com/Amrutha0902/WCE_CU
 - migrations/: Database migration scripts.
 - requirements-runtime.in, requirements-dev.in, requirements-production.in, requirements-security.in: dependency specifications.
 - requirements-linux-py311-*.lock: hash-verified Linux dependency locks.
-- requirements-windows-py312-hashed.lock: generated Windows 3.12 lock, verification pending.
+- requirements-windows-py312-hashed.lock: Windows 3.12 lock, installation and local regression subset verified.
 - requirements.txt: legacy compatibility constraints.
 - session_registry.py: server-side session storage, expiry, binding and revocation.
 - Dockerfile: Application container definition.
@@ -191,7 +213,7 @@ Seven jobs all passed in [run 47543597277](https://github.com/Amrutha0902/WCE_CU
 
 ## 13. Outstanding Limitations
 
-- Independent model evaluation and training label verification.
+- Independent patient-disjoint evaluation, external validation and legacy artifact provenance verification.
 - Verified healthcare account provisioning.
 - Production HTTPS and trusted proxy configuration.
 - Medical-data retention and privacy governance.

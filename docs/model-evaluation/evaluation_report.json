@@ -1,0 +1,88 @@
+{
+  "evaluation_type": "held-out image-level benchmark",
+  "test_images": 791,
+  "correct_predictions": 779,
+  "incorrect_predictions": 12,
+  "test_accuracy": 0.9848293299620733,
+  "balanced_accuracy": 0.985582227731618,
+  "macro_f1": 0.9856556908804242,
+  "weighted_f1": 0.9848505625910023,
+  "test_loss": 0.05423635244369507,
+  "validation_accuracy": 0.984829306602478,
+  "class_order": [
+    "0_normal",
+    "1_ulcerative_colitis",
+    "2_polyps",
+    "3_esophagitis"
+  ],
+  "confusion_matrix": [
+    [
+      168,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      208,
+      2,
+      0
+    ],
+    [
+      0,
+      9,
+      199,
+      0
+    ],
+    [
+      0,
+      1,
+      0,
+      204
+    ]
+  ],
+  "classification_report": {
+    "0_normal": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 168.0
+    },
+    "1_ulcerative_colitis": {
+      "precision": 0.9541284403669725,
+      "recall": 0.9904761904761905,
+      "f1-score": 0.9719626168224299,
+      "support": 210.0
+    },
+    "2_polyps": {
+      "precision": 0.9900497512437811,
+      "recall": 0.9567307692307693,
+      "f1-score": 0.9731051344743277,
+      "support": 208.0
+    },
+    "3_esophagitis": {
+      "precision": 1.0,
+      "recall": 0.9951219512195122,
+      "f1-score": 0.9975550122249389,
+      "support": 205.0
+    },
+    "accuracy": 0.9848293299620733,
+    "macro avg": {
+      "precision": 0.9860445479026885,
+      "recall": 0.985582227731618,
+      "f1-score": 0.9856556908804242,
+      "support": 791.0
+    },
+    "weighted avg": {
+      "precision": 0.9852052095268908,
+      "recall": 0.9848293299620733,
+      "f1-score": 0.9848505625910023,
+      "support": 791.0
+    }
+  },
+  "manifest_sha256": "e1d2d4b2cbd1a443953f1df17f52139fdbeb611e92dbe7cfc28070c13d91725d",
+  "classifier_sha256": "eb2d664b76407cbc5cf98f3b4b4ca0a2e7f55b305ef61225b7b1fc3101a5ce6d",
+  "patient_level_independence_verified": false,
+  "clinical_validation": false,
+  "elapsed_minutes": 4.0
+}
