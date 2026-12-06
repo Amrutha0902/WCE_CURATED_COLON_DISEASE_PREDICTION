@@ -1,0 +1,42 @@
+{
+  "model_name": "wce_vgg16_inference_v1",
+  "model_size_mb": 56.48,
+  "model_sha256": "77a6670b305586817d78a2bd01aceefe6b41874d1d3e84e64796d0987ab76935",
+  "classifier_sha256": "eb2d664b76407cbc5cf98f3b4b4ca0a2e7f55b305ef61225b7b1fc3101a5ce6d",
+  "input_shape": [
+    null,
+    224,
+    224,
+    3
+  ],
+  "output_shape": [
+    null,
+    4
+  ],
+  "input_range": [
+    0.0,
+    1.0
+  ],
+  "color_mode": "RGB",
+  "resize_interpolation": "bicubic",
+  "total_parameters": 14780880,
+  "class_mapping": {
+    "0_normal": 0,
+    "1_ulcerative_colitis": 1,
+    "2_polyps": 2,
+    "3_esophagitis": 3
+  },
+  "preprocessing_parity_passed": true,
+  "preprocessing_max_error": 0.0,
+  "validation_images_checked": 32,
+  "prediction_parity_passed": true,
+  "prediction_max_error": 1.1920928955078125e-07,
+  "reload_parity_passed": true,
+  "reload_max_error": 0.0,
+  "source_pipeline_test_accuracy": 0.9848293299620733,
+  "source_pipeline_macro_f1": 0.9856556908804242,
+  "test_images_used_during_packaging": 0,
+  "tensorflow_version": "2.21.0",
+  "numpy_version": "2.2.6",
+  "clinical_validation": false
+}

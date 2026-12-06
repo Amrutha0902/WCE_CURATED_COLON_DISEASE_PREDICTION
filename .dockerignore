@@ -35,3 +35,6 @@ htmlcov/
 *.bak
 *.bundle
 *.patch
+
+# Locally provisioned model
+model_1/WCE_VGG16_v1.keras

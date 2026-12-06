@@ -56,6 +56,20 @@ Flask's signed session cookie carries a session reference and authentication met
 
 Process-local memory uses a lock and monotonic expiry; Redis (`redis://` or `rediss://`) stores shared entries with a TTL and allows cross-process invalidation. **Process-local sessions cannot be shared across Gunicorn workers.** Redis failures do not silently become successful authorizations. Although password reset invalidates the fingerprint, old registry records can remain stored until expiry. Deployment-level revocation, monitoring, scaling and Redis availability still need operational validation.
 
+### Model artifact security
+
+- Explicit model-version allowlist.
+- Legacy model remains the default.
+- Unsupported versions are rejected.
+- Missing or modified v1 artifacts fail closed.
+- SHA-256 verification before v1 deserialization.
+- Keras safe-mode loading requested.
+- New weights excluded from Git and default Docker builds.
+
+Eight model configuration tests and 369 combined local
+regression tests passed. Configuration tests use isolated
+fixtures; actual inference was verified separately.
+
 ## 4. Production Configuration
 
 Production mode requires:
@@ -170,6 +184,10 @@ All required pytest suites used `--require-no-skips`; the security suite logged 
 
 ## 10. Release Status
 
-All 387 tests and seven CI jobs passed on the verified feature branch. Final documentation, independent engineering review and CI rerun after documentation changes are still required before merge.
+The previous security-hardening baseline passed 387 tests
+and seven CI jobs and was merged into main.
+
+The model-integration branch passed 369 local regression tests.
+Authenticated v1 MySQL E2E passed locally using a restricted test account. Test records were cleaned up and the temporary account was removed. Final CI and merge remain pending.
 
 Passing engineering tests does not establish clinical efficacy, regulatory compliance or complete production security.

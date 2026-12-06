@@ -1,0 +1,18 @@
+{
+  "original_images": 6000,
+  "retained_unique_images": 5275,
+  "redundant_exact_copies": 725,
+  "ssim_threshold": 0.9,
+  "accepted_similarity_pairs": 395,
+  "total_similarity_groups": 4992,
+  "multi_image_groups": 126,
+  "cross_class_groups": 0,
+  "original_cross_split_groups": 483,
+  "largest_group": 32,
+  "class_distribution": {
+    "1_ulcerative_colitis": 1401,
+    "2_polyps": 1386,
+    "3_esophagitis": 1368,
+    "0_normal": 1120
+  }
+}

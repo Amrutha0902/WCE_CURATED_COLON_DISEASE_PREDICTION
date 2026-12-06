@@ -1,0 +1,37 @@
+{
+  "random_seed": 42,
+  "total_images": 5275,
+  "total_groups": 4992,
+  "exact_hash_leakage": 0,
+  "similarity_group_leakage": 0,
+  "accepted_similarity_pair_leakage": 0,
+  "distribution": {
+    "train": {
+      "total": 3693,
+      "classes": {
+        "0_normal": 784,
+        "1_ulcerative_colitis": 981,
+        "2_polyps": 970,
+        "3_esophagitis": 958
+      }
+    },
+    "val": {
+      "total": 791,
+      "classes": {
+        "0_normal": 168,
+        "1_ulcerative_colitis": 210,
+        "2_polyps": 208,
+        "3_esophagitis": 205
+      }
+    },
+    "test": {
+      "total": 791,
+      "classes": {
+        "0_normal": 168,
+        "1_ulcerative_colitis": 210,
+        "2_polyps": 208,
+        "3_esophagitis": 205
+      }
+    }
+  }
+}
