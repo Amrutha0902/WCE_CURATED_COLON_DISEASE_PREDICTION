@@ -404,11 +404,11 @@ def test_real_mysql_http_analytics_isolation(integration_app, db):
 
             assert owner_confidence["Normal"] == pytest.approx(0.85)
             assert owner_confidence["Polyps"] == pytest.approx(0.70)
-            assert owner_confidence["Esophagitis"] == 0
+            assert owner_confidence["Esophagitis"] is None
 
             assert other_confidence["Esophagitis"] == pytest.approx(0.70)
-            assert other_confidence["Normal"] == 0
-            assert other_confidence["Polyps"] == 0
+            assert other_confidence["Normal"] is None
+            assert other_confidence["Polyps"] is None
 
     finally:
         db.rollback()
