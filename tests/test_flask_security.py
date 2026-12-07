@@ -3637,3 +3637,305 @@ def test_database_dataframe_cleanup(
 
     # The calling route owns the connection.
     connection.close.assert_not_called()
+
+
+@pytest.mark.parametrize("username,password,confirm,expected", [
+    ("", "valid-password-123", "valid-password-123",
+     "Username and password are required"),
+    ("alice", "valid-password-123", "different-password-123",
+     "Passwords do not match"),
+    ("alice", "short123", "short123",
+     "Password must be at least 12 characters"),
+    ("invalid username", "valid-password-123", "valid-password-123",
+     "Use a valid username"),
+    ("a" * 51, "valid-password-123", "valid-password-123",
+     "Use a valid username"),
+])
+def test_signup_validation_feedback(application, username, password,
+                                    confirm, expected):
+    app, users = application
+    with app.test_client() as client:
+        response = client.post("/signup", data={
+            "csrf_token": csrf_token(client, "/signup-page"),
+            "signup_username": username,
+            "signup_password": password,
+            "signup_confirm_password": confirm,
+        })
+        assert response.status_code == 200
+        assert expected.encode() in response.data
+        assert b'role="alert"' in response.data
+        assert b'name="signup_password"' in response.data
+        assert not users
+
+
+def test_signup_success_feedback(application):
+    app, users = application
+    with app.test_client() as client:
+        response = client.post("/signup", data={
+            "csrf_token": csrf_token(client, "/signup-page"),
+            "signup_username": "feedback_user",
+            "signup_password": "valid-password-123",
+            "signup_confirm_password": "valid-password-123",
+        })
+        assert response.status_code == 200
+        assert b"Account created successfully!" in response.data
+        assert b'role="status"' in response.data
+        assert "feedback_user" in users
+        assert check_password_hash(
+            users["feedback_user"]["password"],
+            "valid-password-123",
+        )
+
+
+def test_signup_duplicate_feedback(application):
+    app, users = application
+    with app.test_client() as client:
+        payload = {
+            "csrf_token": csrf_token(client, "/signup-page"),
+            "signup_username": "duplicate_user",
+            "signup_password": "valid-password-123",
+            "signup_confirm_password": "valid-password-123",
+        }
+
+        first = client.post("/signup", data=payload)
+        assert first.status_code == 200
+        assert b"Account created successfully!" in first.data
+
+        original_hash = users["duplicate_user"]["password"]
+
+        second = client.post("/signup", data=payload)
+        assert second.status_code == 200
+        assert b"Username already exists" in second.data
+        assert b'role="alert"' in second.data
+        assert len(users) == 1
+        assert users["duplicate_user"]["password"] == original_hash
+
+
+@pytest.mark.parametrize("failure_mode", ["busy", "model_exception"])
+def test_prediction_failure_recovery(
+    application, monkeypatch, tmp_path, failure_mode
+):
+    import numpy as np
+    from PIL import Image
+    from types import SimpleNamespace
+    from threading import BoundedSemaphore
+
+    app, _users = application
+    module = app.view_functions["result"].__wrapped__.__globals__
+
+    semaphore = BoundedSemaphore(1)
+    persistence_calls = []
+    inference_calls = []
+
+    def successful_predict(batch):
+        inference_calls.append("success")
+        return np.array([[0.7, 0.1, 0.1, 0.1]])
+
+    def failed_predict(batch):
+        inference_calls.append("failure")
+        raise RuntimeError("Synthetic model failure")
+
+    def save_prediction(**kwargs):
+        persistence_calls.append(kwargs)
+        return True
+
+    monkeypatch.setitem(module, "__file__", str(tmp_path / "app.py"))
+    monkeypatch.setitem(module, "_INFERENCE_SEMAPHORE", semaphore)
+    monkeypatch.setitem(module, "load_img", lambda *a, **k: None)
+    monkeypatch.setitem(
+        module, "img_to_array",
+        lambda *a, **k: np.zeros((224, 224, 3), dtype=np.float32),
+    )
+    monkeypatch.setitem(module, "save_prediction_to_db", save_prediction)
+    monkeypatch.setitem(
+        module, "model",
+        SimpleNamespace(
+            predict=failed_predict if failure_mode == "model_exception"
+            else successful_predict
+        ),
+    )
+
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["username"] = "test-doctor"
+            sess["logged_in"] = True
+            sess["account_fingerprint"] = "test-fingerprint"
+            _register_test_session(app, sess)
+
+        token = csrf_token(client, "/predict")
+
+        def submit_prediction():
+            buffer = io.BytesIO()
+            Image.new("RGB", (32, 32)).save(buffer, format="PNG")
+            buffer.seek(0)
+
+            return client.post(
+                "/result",
+                data={
+                    "csrf_token": token,
+                    "image": (buffer, "synthetic.png"),
+                },
+                content_type="multipart/form-data",
+            )
+
+        if failure_mode == "busy":
+            assert semaphore.acquire(blocking=False)
+            try:
+                response = submit_prediction()
+                assert response.status_code == 503
+                assert response.headers.get("Retry-After") == "1"
+                assert b"Prediction service busy" in response.data
+                assert b"Return to prediction" in response.data
+                assert not inference_calls
+            finally:
+                semaphore.release()
+        else:
+            response = submit_prediction()
+            assert response.status_code == 503
+            assert inference_calls == ["failure"]
+
+        assert not persistence_calls
+        assert not list((tmp_path / "uploads").iterdir())
+
+        monkeypatch.setitem(
+            module, "model",
+            SimpleNamespace(predict=successful_predict),
+        )
+
+        recovered = submit_prediction()
+
+        assert recovered.status_code == 200
+        assert b"Prediction:" in recovered.data
+        assert len(persistence_calls) == 1
+        assert persistence_calls[0]["filename"] == ""
+        assert persistence_calls[0]["image_path"] == ""
+        assert persistence_calls[0]["username"] == "test-doctor"
+        assert not list((tmp_path / "uploads").iterdir())
+        assert inference_calls[-1] == "success"
+
+
+@pytest.mark.parametrize(
+    "source,standalone",
+    [
+        ("standalone", True),
+        ("home", False),
+        ("../../unexpected.html", False),
+    ],
+)
+def test_login_error_template_selection(
+    application, source, standalone
+):
+    app, _users = application
+
+    with app.test_client() as client:
+        response = client.post(
+            "/login-home",
+            data={
+                "csrf_token": csrf_token(client, "/login-page"),
+                "login_username": "unknown_user",
+                "login_password": "invalid-password-123",
+                "login_source": source,
+            },
+        )
+
+        assert response.status_code == 200
+        assert b"Invalid username or password" in response.data
+        assert b'role="alert"' in response.data
+
+        marker = b'name="login_source" value="standalone"'
+        assert (marker in response.data) == standalone
+
+        with client.session_transaction() as sess:
+            assert not sess.get("logged_in")
+
+
+@pytest.fixture
+def real_analytics_pandas():
+    import pandas
+    return pandas
+
+
+@pytest.mark.parametrize(
+    "classes,expected",
+    [
+        (
+            ["Polyps", "Polyps", "Normal"],
+            "Polyps",
+        ),
+        (
+            ["Polyps", "Ulcerative Colitis"],
+            "Tie: Polyps, Ulcerative Colitis",
+        ),
+        (
+            ["Normal", "Polyps", "Ulcerative Colitis", "Esophagitis"],
+            "Tie: Esophagitis, Normal, Polyps, Ulcerative Colitis",
+        ),
+        (
+            [],
+            "No prediction data for your account yet",
+        ),
+    ],
+)
+def test_analytics_top_class_distribution(
+    real_analytics_pandas, application, monkeypatch,
+    classes, expected
+):
+    from datetime import datetime
+    import re
+
+    app, _users = application
+    module = app.view_functions["analysis"].__wrapped__.__globals__
+
+    import sys
+
+    monkeypatch.setitem(
+        sys.modules, "pandas", real_analytics_pandas
+    )
+
+    monkeypatch.setitem(
+        module, "pd", real_analytics_pandas
+    )
+
+    frame = real_analytics_pandas.DataFrame({
+        "predicted_class": classes,
+        "confidence": [0.85] * len(classes),
+        "prediction_timestamp": [datetime.now()] * len(classes),
+    })
+
+    class FakeConnection:
+        def close(self):
+            pass
+
+    def fake_query(connection, query, params):
+        assert params == ("test-doctor",)
+        return frame
+
+    monkeypatch.setitem(
+        module, "get_db_connection", FakeConnection
+    )
+    monkeypatch.setitem(
+        module, "query_to_dataframe", fake_query
+    )
+
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["logged_in"] = True
+            sess["username"] = "test-doctor"
+            sess["account_fingerprint"] = "test-fingerprint"
+            _register_test_session(app, sess)
+
+        response = client.get("/analysis")
+        assert response.status_code == 200
+
+        html = response.get_data(as_text=True)
+
+        if classes:
+            match = re.search(
+                r"Most Predicted Class</h3>\s*<div[^>]*>(.*?)</div>",
+                html,
+                re.DOTALL,
+            )
+            assert match is not None
+            assert match.group(1).strip() == expected
+        else:
+            assert expected in html

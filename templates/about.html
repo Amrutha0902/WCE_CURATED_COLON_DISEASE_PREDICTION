@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ColonPredict - About</title>
+    <title>ColonPredict | About the Project</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
@@ -12,28 +12,97 @@
         <div class="nav-items">
             <a href="{{ url_for('index') }}">Home</a>
             <a href="{{ url_for('about') }}">About</a>
+            {% if is_logged_in %}
             <a href="{{ url_for('predict') }}">Predictions</a>
+            <a href="{{ url_for('analysis') }}">Analysis</a>
+            {% endif %}
             <a href="{{ url_for('contact') }}">Contact</a>
+            {% if is_logged_in %}
+            <form action="{{ url_for('logout') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Logout</button>
+            </form>
+            {% endif %}
         </div>
     </nav>
-    <section class="hero about-background">
-        <div class="hero-container">
-            <div class="column-left">
-                <h1>About ColonPredict</h1>
-                <p>Welcome to ColonPredict, your trusted partner in colon health detection using advanced deep learning technology.</p>
-                <p>Our Mission</p>
-                <p>At ColonPredict, our mission is to harness the power of artificial intelligence to provide accessible, efficient, and accurate colon health assessments. We aim to support both individuals and healthcare professionals in the early detection and diagnosis of colon diseases, helping to improve quality of life.</p>
-                <p>What We Do</p>
-                <p>ColonPredict specializes in detecting colon diseases through image analysis. Our platform uses a state-of-the-art deep learning model to differentiate between normal colon and colon with ulcer, polyps, and related diseases, offering a quick and reliable assessment tool.</p>
+
+    <main class="project-page">
+        <header class="project-header">
+            <p class="result-eyebrow">MACHINE LEARNING RESEARCH</p>
+            <h1>About ColonPredict</h1>
+            <p>An end-to-end gastrointestinal image classification
+            research application combining deep learning,
+            backend engineering and prediction analytics.</p>
+        </header>
+
+        <section class="project-grid">
+            <article class="project-card">
+                <h2>Machine Learning</h2>
+                <p>VGG16 transfer learning with four output classes:
+                Normal, Ulcerative Colitis, Polyps and Esophagitis.</p>
+            </article>
+
+            <article class="project-card">
+                <h2>Application Engineering</h2>
+                <p>Python, Flask, TensorFlow, Keras, MySQL,
+                JavaScript and Chart.js.</p>
+            </article>
+
+            <article class="project-card">
+                <h2>Security and Reliability</h2>
+                <p>Password hashing, CSRF protection, authenticated
+                sessions, upload validation, rate limiting and
+                controlled inference concurrency.</p>
+            </article>
+
+            <article class="project-card">
+                <h2>Data Analytics</h2>
+                <p>Account-scoped prediction history, class
+                distributions, model confidence visualization,
+                date filters and CSV export.</p>
+            </article>
+        </section>
+
+        <section class="project-card evaluation-card">
+            <h2>Experimental Model Evaluation</h2>
+            <p>Results for the separately evaluated VGG16 v1 model.</p>
+
+            <div class="project-grid">
+                <div class="result-metric">
+                    <p>Held-out image accuracy</p>
+                    <h2>98.48%</h2>
+                </div>
+                <div class="result-metric">
+                    <p>Macro F1-score</p>
+                    <h2>98.57%</h2>
+                </div>
+                <div class="result-metric">
+                    <p>Held-out test images</p>
+                    <h2>791</h2>
+                </div>
+                <div class="result-metric">
+                    <p>Redundant images removed</p>
+                    <h2>725</h2>
+                </div>
             </div>
-            <div class="column-right">
-                <img src="{{ url_for('static', filename='images/about.jpg') }}" alt="Customer Support" class="hero-image">
-            </div>
-            <div class="d-flex flex-row column-right">
-                <a href="{{ url_for('predict') }}"><button class="next-button">Next</button></a>
-                 <a href="{{ url_for('index') }}"><button class="back-button">Back</button></a>
-            </div>
-        </div>
-    </section>
+
+            <p>Evaluation used duplicate-aware dataset partitioning.
+            These results apply to the evaluated v1 model and
+            do not necessarily describe the currently configured model.</p>
+        </section>
+
+        <aside class="research-notice">
+            <strong>Limitations and responsible use</strong>
+            <p>Patient-level independence could not be established.
+            Clinical validity and external generalization have not
+            been demonstrated. Model confidence is not diagnostic
+            certainty. This application is for research and
+            educational use only.</p>
+        </aside>
+
+        <a class="recovery-link" href="{{ url_for('index') }}">
+            Return to homepage
+        </a>
+    </main>
 </body>
 </html>

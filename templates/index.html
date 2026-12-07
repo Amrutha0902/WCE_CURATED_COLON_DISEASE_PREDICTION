@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ColonPredict - AI-Powered Colon Disease Detection</title>
+    <title>ColonPredict | Endoscopic Image Classification</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <style>
         :root {
@@ -338,31 +338,41 @@
                 <div class="hero-container">
                     <div class="hero-left">
                         <h1>ColonPredict</h1>
-                        <p>Revolutionary AI-powered colon disease detection using advanced deep learning and transfer learning techniques.</p>
+                        <p>A deep learning research platform for gastrointestinal endoscopic image classification, built with VGG16 transfer learning.</p>
                         <ul class="features">
-                            <li>Accurate disease classification</li>
-                            <li>Fast analysis results</li>
-                            <li>Medical-grade precision</li>
-                            <li>Secure data handling</li>
+                            <li>Four-class image classification</li>
+                            <li>Interactive image inference</li>
+                            <li>Model confidence visualization</li>
+                            <li>Authenticated prediction history</li>
                         </ul>
                     </div>
                     <div class="hero-right">
-                        <img src="{{ url_for('static', filename='images/index.jpg') }}" alt="Colon Disease Prediction">
+                        <img src="{{ url_for('static', filename='images/index.jpg') }}" alt="Gastrointestinal image classification">
                     </div>
                 </div>
             </section>
+
+            <aside class="research-notice"
+                style="max-width:1100px; margin:24px auto;">
+                <strong>Research and educational use only</strong>
+                <p>ColonPredict is an experimental machine learning
+                application. It is not clinically validated and is
+                not intended for medical diagnosis or treatment.
+                Use synthetic or appropriately authorized,
+                de-identified research images.</p>
+            </aside>
 
             <!-- INFO SECTION -->
             {% if not is_logged_in %}
                 <section style="background: linear-gradient(135deg, #F7F9FB 0%, #E8F0FE 100%); padding: 60px 20px; margin: 40px 0;">
                     <div style="max-width: 1200px; margin: 0 auto;">
-                        <h2 style="text-align: center; color: #1F2937; font-size: 2rem; margin-bottom: 40px;">ColonPredict Services</h2>
+                        <h2 style="text-align: center; color: #1F2937; font-size: 2rem; margin-bottom: 40px;">Explore the Platform</h2>
                         
                         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 30px; max-width: 900px; margin: 0 auto;">
                             <!-- Predictions Card -->
                             <div style="background: #ffffff; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); border-left: 4px solid #2563EB; display: flex; flex-direction: column;">
-                                <h3 style="color: #2563EB; font-size: 1.5rem; margin-bottom: 15px;">🔬 Predict Colon Disease</h3>
-                                <p style="color: #6B7280; line-height: 1.6; margin-bottom: 20px; flex-grow: 1;">Upload WCE (Wireless Capsule Endoscopy) images to get instant AI-powered predictions for colon disease classification. Our advanced deep learning model detects diseases including Normal, Ulcerative Colitis, Polyps, and Esophagitis.</p>
+                                <h3 style="color: #2563EB; font-size: 1.5rem; margin-bottom: 15px;">🔬 Classify Endoscopic Images</h3>
+                                <p style="color: #6B7280; line-height: 1.6; margin-bottom: 20px; flex-grow: 1;">Upload a supported endoscopic image to explore four experimental model classes: Normal, Ulcerative Colitis, Polyps, and Esophagitis.</p>
                                 <div style="text-align: center;">
                                     <a href="#signin-section" style="display: inline-block; background-color: #2563EB; color: #fff; padding: 0.85rem 3rem; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 1rem; transition: background-color 0.2s;" onmouseover="this.style.backgroundColor='#1E40AF'" onmouseout="this.style.backgroundColor='#2563EB'">Predict</a>
                                 </div>
@@ -371,7 +381,7 @@
                             <!-- Analysis Card -->
                             <div style="background: #ffffff; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); border-left: 4px solid #059669; display: flex; flex-direction: column;">
                                 <h3 style="color: #059669; font-size: 1.5rem; margin-bottom: 15px;">📊 View Analysis</h3>
-                                <p style="color: #6B7280; line-height: 1.6; margin-bottom: 20px; flex-grow: 1;">Access comprehensive analytics and detailed reports of all your predictions. Track patterns, compare results, and get insights from your historical prediction data with professional visualizations and statistics.</p>
+                                <p style="color: #6B7280; line-height: 1.6; margin-bottom: 20px; flex-grow: 1;">Explore your prediction history, class distributions, model confidence scores, date filters, and downloadable CSV reports.</p>
                                 <div style="text-align: center;">
                                     <a href="#signin-section" style="display: inline-block; background-color: #059669; color: #fff; padding: 0.85rem 3rem; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 1rem; transition: background-color 0.2s;" onmouseover="this.style.backgroundColor='#047857'" onmouseout="this.style.backgroundColor='#059669'">View Analysis</a>
                                 </div>
@@ -390,7 +400,7 @@
                         <p style="text-align: center; color: #6B7280; margin-bottom: 30px;">Access your ColonPredict account</p>
                         
                         {% if error_login %}
-                            <div class="message error-message">
+                            <div class="message error-message" role="alert">
                                 {{ error_login }}
                             </div>
                         {% endif %}
@@ -399,12 +409,13 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <div class="form-group">
                                 <label for="login_username">Username</label>
-                                <input type="text" id="login_username" name="login_username" placeholder="Enter your username" required style="padding: 0.85rem; font-size: 1rem;">
+                                <input type="text" id="login_username" name="login_username" autocomplete="username" placeholder="Enter your username" required style="padding: 0.85rem; font-size: 1rem;">
                             </div>
 
                             <div class="form-group">
                                 <label for="login_password">Password</label>
-                                <input type="password" id="login_password" name="login_password" placeholder="Enter your password" required style="padding: 0.85rem; font-size: 1rem;">
+                                <input type="password" id="login_password" name="login_password" autocomplete="current-password" placeholder="Enter your password" required style="padding: 0.85rem; font-size: 1rem;">
+                                <button type="button" class="password-toggle" data-password-toggle="login_password" aria-controls="login_password" hidden>Show password</button>
                             </div>
 
                             <button type="submit" class="submit-btn" style="padding: 1rem; font-size: 1rem;">Sign In</button>
@@ -418,7 +429,7 @@
             {% else %}
                 <!-- AUTHENTICATED USER VIEW -->
                 <div class="authenticated-user">
-                    <h2>Welcome, {{ session.get('username', 'Doctor') }}! 👋</h2>
+                    <h2>Welcome, {{ session.get('username', 'Researcher') }}! 👋</h2>
                     <p>You are successfully logged in. Access the prediction and analysis tools below.</p>
                     <div class="nav-buttons">
                         <a href="{{ url_for('predict') }}" class="nav-btn nav-btn-primary">Start Prediction</a>
@@ -428,5 +439,6 @@
             {% endif %}
         </div>
     </div>
+    <script src="{{ url_for('static', filename='js/auth.js') }}" defer></script>
 </body>
 </html>

@@ -9,6 +9,7 @@ on:
       - feature/wce-production-readiness
       - feature/wce-security-reliability
       - feature/wce-model-integration
+      - feature/wce-portfolio-polish
 
 permissions:
   contents: read

@@ -529,35 +529,35 @@ def signup():
     
     # Validation
     if not username or not password or not confirm_password:
-        return render_template('index.html', 
+        return render_template('signup.html',
                              error_signup="Username and password are required",
                              is_logged_in=False)
     
     if password != confirm_password:
-        return render_template('index.html', 
+        return render_template('signup.html',
                              error_signup="Passwords do not match",
                              is_logged_in=False)
     
     if len(password) < 12:
-        return render_template('index.html', 
+        return render_template('signup.html',
                              error_signup="Password must be at least 12 characters",
                              is_logged_in=False)
     
     if len(username) > 50 or not username.replace('_', '').isalnum():
-        return render_template('index.html', error_signup='Use a valid username (letters, numbers, underscores; max 50)', is_logged_in=False)
+        return render_template('signup.html', error_signup='Use a valid username (letters, numbers, underscores; max 50)', is_logged_in=False)
 
     if user_exists(username):
-        return render_template('index.html', 
+        return render_template('signup.html',
                              error_signup="Username already exists",
                              is_logged_in=False)
     
     # Register user
     if register_user(username, password, email):
-        return render_template('index.html', 
+        return render_template('signup.html',
                              success_signup="Account created successfully! You can now login.",
                              is_logged_in=False)
     else:
-        return render_template('index.html', 
+        return render_template('signup.html',
                              error_signup="Registration failed. Please try again.",
                              is_logged_in=False)
 
@@ -618,6 +618,11 @@ def login_home():
     username = request.form.get('login_username')
     password = request.form.get('login_password')
     error = None
+    error_template = (
+        "login.html"
+        if request.form.get("login_source") == "standalone"
+        else "index.html"
+    )
     
     try:
         canonical_username = resolve_login_account(username)
@@ -648,7 +653,7 @@ def login_home():
             type(exc).__name__,
         )
         return render_template(
-            "index.html",
+            error_template,
             error_login="Authentication temporarily unavailable",
             is_logged_in=False,
         ), 503
@@ -657,7 +662,7 @@ def login_home():
         username = canonical_username
         fingerprint = account_session_fingerprint(username)
         if not fingerprint:
-            return render_template('index.html', error_login='Authentication temporarily unavailable', is_logged_in=False), 503
+            return render_template(error_template, error_login='Authentication temporarily unavailable', is_logged_in=False), 503
         try:
             establish_authenticated_session(
                 username, fingerprint
@@ -668,16 +673,16 @@ def login_home():
                 type(exc).__name__,
             )
             return render_template(
-                'index.html',
+                error_template,
                 error_login='Authentication temporarily unavailable',
                 is_logged_in=False,
             ), 503
         return render_template('index.html', 
-                             success_login="Login successful! Redirecting...",
+                             success_login="Login successful!",
                              is_logged_in=True)
     else:
         error = "Invalid username or password"
-        return render_template('index.html', 
+        return render_template(error_template,
                              error_login=error,
                              is_logged_in=False)
 
@@ -708,7 +713,10 @@ def logout():
 
 @app.route('/about')
 def about():
-    return render_template('about.html')  # Assuming you have an about.html template
+    return render_template(
+        'about.html',
+        is_logged_in=validate_authenticated_session(),
+    )
 
 @app.route('/predict')
 def predict():
@@ -719,7 +727,10 @@ def predict():
 
 @app.route('/contact')
 def contact():
-    return render_template('contact.html')  # Assuming you have a contact.html template
+    return render_template(
+        'contact.html',
+        is_logged_in=validate_authenticated_session(),
+    )
 
 @app.route('/analysis')
 @login_required
@@ -778,7 +789,7 @@ def analysis():
                 # Ensure all classes are included (even with 0 count)
                 chart_labels = all_classes
                 chart_counts = [int(class_counts.get(cls, 0)) for cls in all_classes]
-                chart_confidences = [float(avg_confidence.get(cls, 0)) for cls in all_classes]
+                chart_confidences = [float(avg_confidence[cls]) if cls in avg_confidence else None for cls in all_classes]
                 
                 # Prepare data for Chart.js (client-side rendering)
                 chart_data = {
@@ -787,9 +798,16 @@ def analysis():
                     'avg_confidence': chart_confidences
                 }
                 
+                # Identify all classes sharing the highest count
+                max_count = class_counts.max()
+                top_classes = sorted(
+                    class_counts[class_counts == max_count].index.tolist()
+                )
+
                 # Prepare statistics
                 stats = {
                     'total_predictions': total_predictions,
+                    'top_classes': top_classes,
                     'class_distribution': class_counts.to_dict(),
                     'avg_confidence': {k: f"{v:.4f}" for k, v in avg_confidence.to_dict().items()},
                     'chart_data': json.dumps(chart_data)  # Send data as JSON for Chart.js
@@ -1072,6 +1090,16 @@ def result():
         return 'Prediction temporarily unavailable', 503
 
     if failure is not None:
+        if (
+            len(failure) == 3
+            and failure[0] == "Prediction service busy. Please try again."
+            and failure[1] == 503
+        ):
+            return render_template(
+                "prediction_error.html",
+                message=failure[0],
+            ), failure[1], failure[2]
+
         return failure
 
     try:
@@ -1111,6 +1139,8 @@ def result():
     return render_template(
         'result.html',
         result=result_text,
+        predicted_class=predicted_class,
+        confidence=confidence,
         is_logged_in=True,
     )
 

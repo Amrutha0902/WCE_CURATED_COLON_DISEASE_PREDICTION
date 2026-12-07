@@ -1,6 +1,6 @@
 # WCE Colon Disease Prediction
 
-**Full-stack gastrointestinal image-classification research demo:** authenticated Flask application, TensorFlow/Keras VGG inference, user-scoped MySQL prediction history, analytics, CSV export, Redis-backed rate limiting, and verified GitHub Actions CI.
+**ColonPredict — full-stack gastrointestinal image-classification research demo:** authenticated Flask application, TensorFlow/Keras VGG inference, user-scoped MySQL prediction history, analytics, CSV export, Redis-backed rate limiting, and verified GitHub Actions CI.
 
 > **Research/portfolio demonstration only. Not for clinical diagnosis, treatment decisions, or real patient care.** The saved model has not been independently clinically validated. A successful inference is not evidence of diagnostic accuracy.
 
@@ -13,7 +13,38 @@
 - Uses Flask-WTF CSRF protection, salted Werkzeug password hashes, per-IP and per-account login throttling, and a server-side session registry with expiry and revocation.
 - Supports hash-verified Linux Python 3.11 development/production dependency locks and container tests in CI.
 
-**Application class-label order:** `Normal`, `Ulcerative Colitis`, `Polyps`, `Esophagitis`. **This order is implemented in the code but must still be verified against the original training pipeline/model labels before interpreting predictions.** A model output score must not be described as a calibrated clinical probability.
+**Application class-label order:** `Normal`, `Ulcerative Colitis`, `Polyps`, `Esophagitis`. This mapping was verified for v1 against its training pipeline; legacy artifact provenance and mapping remain unverified. A model output score must not be described as a calibrated clinical probability.
+
+### Portfolio interface improvements
+
+- Registration validation feedback and standalone login error handling; accessible password visibility controls.
+- Image preview, submission processing feedback and duplicate-submit guard in the browser; recovery page for busy or failed inference.
+- Classification results with model confidence and research-use warnings.
+- User-scoped analytics with six date filters, explicit ties for most predicted class, and no fabricated confidence values for unobserved classes.
+- CSV export covers the complete account history, independently of the selected analytics date filter.
+- Updated home, about and contact pages with research limitations and authenticated navigation.
+
+Core browser flows were manually exercised locally. Automated regression tests cover analytics ties and prediction failure recovery; they do not establish comprehensive browser compatibility or accessibility compliance.
+
+## Application screenshots
+
+Local research demonstration (not clinical results).
+
+| Registration | Sign-in |
+| --- | --- |
+| ![Registration](docs/screenshots/03_signup.png) | ![Sign-in](docs/screenshots/02_login.png) |
+
+| Image upload | Classification result |
+| --- | --- |
+| ![Upload](docs/screenshots/05_prediction_upload.png) | ![Result](docs/screenshots/06_prediction_result.png) |
+
+| Analytics | Model evaluation |
+| --- | --- |
+| ![Analytics](docs/screenshots/07_analytics.png) | ![About](docs/screenshots/10_about.png) |
+
+Additional screenshots: [charts](docs/screenshots/08_analytics_charts.png), [export interface](docs/screenshots/08b_analytics_export.png), [model limitations](docs/screenshots/10b_model_limitations.png).
+
+Publish screenshots only after verifying privacy and asset redistribution permissions.
 
 ## Architecture
 
@@ -137,7 +168,23 @@ Generate the signing key with `python -c "import secrets; print(secrets.token_ur
 
 ## Testing and CI
 
-**Verified baseline:** commit `e8c74ed`, branch `feature/wce-security-reliability`, [Security regression checks #123, run 47543597277](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47543597277) (December 5, 2026). **Seven of seven jobs passed** in 2 minutes 24 seconds. Mandatory pytest groups used `--require-no-skips`.
+### Portfolio-polish validation (December 7, 2026)
+
+| Check | Observed result |
+| --- | --- |
+| Windows Python 3.12.10, `tests/test_flask_security.py` | 308 passed, 80.81 s |
+| WSL Python 3.11.18, same suite | 308 passed, 83.31 s |
+| Real v1 model / Flask test client / MySQL | 1 passed, 25.27 s |
+| Bandit (excluding tests, Git and virtual environments) | 0 findings, 3,019 lines scanned |
+| Linux installed-environment pip-audit | No known vulnerabilities found |
+| Dependency consistency | pip check passed on both platforms |
+
+Both regression runs used `--require-no-skips` and emitted one expected Pillow oversized-image warning. The v1 integration test used a synthetic image and a restricted disposable MySQL account; test tables were empty afterward and the temporary account was removed. These are local working-tree results, not remote CI results for the portfolio branch. The 308 tests are a subset, not an additional 308 distinct tests per operating system.
+
+PR #5 (security hardening) and PR #6 (model integration) are merged into main. The post-PR #6 [main CI run 47644056829](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47644056829) succeeded. The portfolio branch push trigger is configured; its remote CI and merge remain pending. CI uses the legacy model by default; local v1 validation is separate.
+
+
+**Historical security baseline:** commit `e8c74ed`, branch `feature/wce-security-reliability`, [Security regression checks #123, run 47543597277](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47543597277) (December 5, 2026). **Seven of seven jobs passed** in 2 minutes 24 seconds. Mandatory pytest groups used `--require-no-skips`.
 
 | CI test job | Tests passed |
 | --- | ---: |
@@ -154,7 +201,7 @@ Run local non-integration suites after installing the Linux Python 3.11 developm
 
 ```bash
 python -m pip check
-python -m pytest --require-no-skips -q tests/test_flask_security.py tests/test_security_contract.py tests/test_infrastructure_safety.py tests/test_session_registry.py
+python -m pytest --require-no-skips -q tests/test_flask_security.py tests/test_security_contract.py tests/test_infrastructure_safety.py tests/test_session_registry.py tests/test_model_configuration.py
 python -m pytest --require-no-skips -q tests/test_model_smoke.py
 ```
 
@@ -217,7 +264,7 @@ patient-ID manifest requirement for independent evaluation.
 
 ### Local regression verification
 
-369 mandatory tests passed, including eight new model
+At the model-integration milestone, 369 mandatory tests passed, including eight new model
 configuration tests.
 
 The previous 387-test CI result remains historical evidence.
@@ -238,11 +285,11 @@ The hardened application improves credential configuration, password hashing, CS
 - Legacy plaintext-password accounts need verified reset/re-provisioning; no public doctor credential verification workflow exists.
 - Production mode (`WCE_PRODUCTION=true`) requires a Redis `RATELIMIT_STORAGE_URI`, secure cookies, and disabled self-signup. The limiter has no in-memory fallback; a Redis outage may cause request failures rather than bypassing throttling. Development mode may use in-memory storage, which is unsuitable for multi-worker production use.
 - Uploads have an 8 MiB request limit and configured image-dimension checks (20 million pixels; 8192 pixels per edge), but these do not guarantee hard CPU/memory/inference limits. Temporary uploads are deleted on the normal completion path; deletion failures, legacy stored images, and retention/access policies still need review.
-- Model class mapping, clinical performance, medical-data privacy and **real-world deployment infrastructure** remain unverified; Docker startup was validated only inside isolated GitHub CI.
+- Legacy model class mapping, clinical performance, medical-data privacy and **real-world deployment infrastructure** remain unverified; Docker startup was validated only inside isolated GitHub CI.
 
 See [SECURITY.md](SECURITY.md) and [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md) for details.
 
-**Status:** 387 mandatory regression tests and seven GitHub CI jobs passed on the cited feature-branch commit. Research/portfolio demo only; not a medical device or clinical decision-support system.
+**Status:** Historical security CI passed 387 tests and seven jobs; model integration is merged and portfolio-polish local validation is recorded above. Remote portfolio CI is pending. Research/portfolio demo only; not a medical device or clinical decision-support system.
 
 ## Repository cleanup
 
@@ -251,6 +298,41 @@ See [SECURITY.md](SECURITY.md) and [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTAT
 - Preserved the primary Flask application and VGG16 model.
 - Preserved all three training notebooks with their original cell sources.
 - Removed 64 stored notebook outputs and reset execution counts.
-- The earlier cleanup was validated against a 24-test legacy suite; the current release evidence is the 387-test CI run above.
+- The earlier cleanup was validated against a 24-test legacy suite; the historical security baseline is the 387-test CI run above.
 - Historical Git copies of removed assets may still exist.
 - Live Redis, Docker runtime and dependency vulnerability checks passed in CI.
+
+## Final portfolio regression validation
+
+Validation completed on December 8, 2026, on
+`feature/wce-portfolio-polish`.
+
+| Validation | Result |
+| --- | --- |
+| Windows Python 3.12.10 | 385 passed in 104.84 seconds |
+| Linux Python 3.11.18 | 385 passed in 71.81 seconds |
+| Failed tests | 0 |
+| Mandatory test skips | 0 |
+| Targeted dependency-isolation and analytics tests | 5 passed |
+| Previous Bandit source scan | 3,019 lines; zero findings |
+| Linux development dependency audit | No known vulnerabilities |
+| Linux production dependency audit | No known vulnerabilities |
+| Authenticated v1 MySQL E2E | 1 passed in 25.27 seconds |
+
+The 385-test suite covers Flask security, security contracts,
+infrastructure safety, session management, model configuration
+and real model smoke testing.
+
+Both platforms emitted one expected Pillow warning during
+oversized-image rejection testing.
+
+The Pandas collection-time dependency regression was resolved
+using a runtime fixture without weakening the infrastructure
+safety test.
+
+Earlier 308-, 369- and 387-test results remain historical
+evidence from different test scopes and revisions.
+
+Final portfolio-branch GitHub CI and merge remain pending.
+These results do not establish clinical validity or complete
+production security.

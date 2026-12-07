@@ -9,14 +9,14 @@
         :root {
             /* PRIMARY COLOR SYSTEM */
             --primary-blue: #1E40AF;
-            
+
             /* NEUTRAL SYSTEM */
             --white: #FFFFFF;
             --light-gray: #F3F4F6;
             --border-gray: #E5E7EB;
             --text-dark: #111827;
             --text-muted: #6B7280;
-            
+
             /* SHADOWS */
             --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
             --shadow-md: 0 4px 6px 0 rgba(0, 0, 0, 0.1);
@@ -376,8 +376,21 @@
                 <!-- Dashboard Header -->
                 <div class="dashboard-header">
                     <h1>Data Analysis Dashboard</h1>
-                    <p>Comprehensive analytics and insights for colon disease predictions</p>
+                    <p>Explore your experimental image classification history</p>
                 </div>
+
+                <aside style="padding:16px; margin-bottom:24px;
+                    background:#FFFBEB; color:#78350F;
+                    border-left:4px solid #D97706;
+                    border-radius:8px;">
+                    <strong>Research use only</strong>
+                    <p style="margin-top:8px; line-height:1.6;">
+                        These statistics summarize model predictions,
+                        not confirmed medical diagnoses or disease
+                        prevalence. Model confidence is not clinical
+                        certainty.
+                    </p>
+                </aside>
 
                 <!-- Range Filters -->
                 <div style="margin-bottom: 24px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
@@ -407,14 +420,19 @@
                             <div class="value">{{ stats.total_predictions }}</div>
                         </div>
                         <div class="stat-card">
-                            <h3>Disease Classes</h3>
+                            <h3>Observed Classes</h3>
                             <div class="value">{{ stats.class_distribution|length }}</div>
                         </div>
                         <div class="stat-card">
-                            <h3>Most Common Disease</h3>
+                            <h3>Most Predicted Class</h3>
                             <div class="value" style="font-size: 1.8rem; word-wrap: break-word;">
-                                {% set max_class = stats.class_distribution|dictsort(by='value', reverse=True)|first %}
-                                {{ max_class[0] if max_class else 'N/A' }}
+                                {% if stats.top_classes|length > 1 %}
+                                    Tie: {{ stats.top_classes|join(', ') }}
+                                {% elif stats.top_classes %}
+                                    {{ stats.top_classes[0] }}
+                                {% else %}
+                                    N/A
+                                {% endif %}
                             </div>
                         </div>
                     </div>
@@ -439,11 +457,11 @@
                             <table>
                                 <thead>
                                     <tr>
-                                        <th>Disease Class</th>
+                                        <th>Predicted Class</th>
                                         <th>Predictions</th>
                                         <th>Percentage</th>
-                                        <th>Avg Confidence</th>
-                                        <th>Confidence Level</th>
+                                        <th>Mean Model Confidence</th>
+
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -452,17 +470,8 @@
                                         <td>{{ class_name }}</td>
                                         <td>{{ count }}</td>
                                         <td>{{ "%.1f"|format((count / stats.total_predictions) * 100) }}%</td>
-                                        <td>{{ stats.avg_confidence[class_name] }}</td>
-                                        <td>
-                                            {% set conf = stats.avg_confidence[class_name]|float %}
-                                            {% if conf >= 0.8 %}
-                                                <span class="status-badge">High</span>
-                                            {% elif conf >= 0.6 %}
-                                                <span class="status-badge">Medium</span>
-                                            {% else %}
-                                                <span class="status-badge">Low</span>
-                                            {% endif %}
-                                        </td>
+                                        <td>{{ "%.2f"|format(stats.avg_confidence[class_name]|float * 100) }}%</td>
+
                                     </tr>
                                     {% endfor %}
                                 </tbody>
@@ -473,7 +482,7 @@
                     <!-- Download Section -->
                     <div class="download-section">
                         <h3>Export Data</h3>
-                        <p>Download complete prediction history as a CSV report for further analysis</p>
+                        <p>Export your complete prediction history, regardless of the selected date filter.</p>
                         <a href="{{ url_for('download_report') }}" class="btn-primary">Download CSV Report</a>
                     </div>
                 {% endif %}
@@ -483,11 +492,11 @@
 
     <!-- Chart.js Library -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    
+
     <script>
         {% if stats and stats.chart_data %}
         const chartData = {{ stats.chart_data|safe }};
-        
+
         // Monochrome blue palette - primary blue only
         const primaryBlueShades = [
             'rgba(30, 64, 175, 0.9)',      // Primary Blue
@@ -496,7 +505,7 @@
             'rgba(96, 165, 250, 0.9)',     // Even Lighter
             'rgba(147, 197, 253, 0.9)'     // Pale Blue
         ];
-        
+
         // Chart 1: Class Distribution (Bar Chart)
         const ctx1 = document.getElementById('classDistributionChart').getContext('2d');
         new Chart(ctx1, {
@@ -519,7 +528,7 @@
                 plugins: {
                     title: {
                         display: true,
-                        text: 'Predictions by Disease Class',
+                        text: 'Predictions by Class',
                         font: { size: 14, weight: 'bold', family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto' },
                         padding: 20,
                         color: '#111827'
@@ -544,6 +553,7 @@
                             drawBorder: false
                         },
                         ticks: {
+                            precision: 0,
                             color: '#6B7280',
                             font: { size: 12 }
                         }
@@ -561,7 +571,7 @@
                 }
             }
         });
-        
+
         // Chart 2: Average Confidence (Bar Chart)
         const ctx2 = document.getElementById('confidenceChart').getContext('2d');
         new Chart(ctx2, {
@@ -584,7 +594,7 @@
                 plugins: {
                     title: {
                         display: true,
-                        text: 'Average Confidence by Class',
+                        text: 'Mean Model Confidence by Class',
                         font: { size: 14, weight: 'bold', family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto' },
                         padding: 20,
                         color: '#111827'

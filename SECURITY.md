@@ -66,9 +66,13 @@ Process-local memory uses a lock and monotonic expiry; Redis (`redis://` or `red
 - Keras safe-mode loading requested.
 - New weights excluded from Git and default Docker builds.
 
-Eight model configuration tests and 369 combined local
+At the model-integration milestone, eight model configuration tests and 369 combined local
 regression tests passed. Configuration tests use isolated
 fixtures; actual inference was verified separately.
+
+### Portfolio interface and publication safeguards
+
+Password visibility controls remask fields on page exit; server-side authentication and CSRF remain authoritative. Client-side duplicate-submit prevention is not server-side idempotency. Busy inference and model exceptions have regression-tested recovery paths. Public screenshots must exclude credentials, identifying records and unauthorized medical images or illustrations.
 
 ## 4. Production Configuration
 
@@ -152,6 +156,23 @@ The utility does not automatically remove image files, user accounts or backups.
 
 ## 8. Security verification
 
+### Portfolio-polish validation (December 7, 2026)
+
+| Check | Observed result |
+| --- | --- |
+| Windows Python 3.12.10, `tests/test_flask_security.py` | 308 passed, 80.81 s |
+| WSL Python 3.11.18, same suite | 308 passed, 83.31 s |
+| Real v1 model / Flask test client / MySQL | 1 passed, 25.27 s |
+| Bandit (excluding tests, Git and virtual environments) | 0 findings, 3,019 lines scanned |
+| Linux installed-environment pip-audit | No known vulnerabilities found |
+| Dependency consistency | pip check passed on both platforms |
+
+Both regression runs used `--require-no-skips` and emitted one expected Pillow oversized-image warning. The v1 integration test used a synthetic image and a restricted disposable MySQL account; test tables were empty afterward and the temporary account was removed. These are local working-tree results, not remote CI results for the portfolio branch. The 308 tests are a subset, not an additional 308 distinct tests per operating system.
+
+PR #5 (security hardening) and PR #6 (model integration) are merged into main. The post-PR #6 [main CI run 47644056829](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47644056829) succeeded. The portfolio branch push trigger is configured; its remote CI and merge remain pending. CI uses the legacy model by default; local v1 validation is separate.
+
+### Historical security baseline
+
 **Verified baseline:** [Security regression checks #123, run 47543597277](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47543597277), December 5, 2026, on commit `e8c74ed` / `feature/wce-security-reliability`. **7/7 CI jobs succeeded**.
 
 | Mandatory test suite | Passed |
@@ -173,7 +194,7 @@ All required pytest suites used `--require-no-skips`; the security suite logged 
 | --- | --- |
 | Critical | Verify external credential rotation and historical exposure impact |
 | High | Complete verified account provisioning and legacy account review |
-| High | Independently validate model labels and patient-disjoint performance |
+| High | Verify legacy model labels and independently validate patient-disjoint performance |
 | High | Establish medical-data privacy and retention governance |
 | High | Isolate inference with hard resource limits |
 | High | Monitor Redis availability and validate failure handling in deployment |
@@ -188,6 +209,41 @@ The previous security-hardening baseline passed 387 tests
 and seven CI jobs and was merged into main.
 
 The model-integration branch passed 369 local regression tests.
-Authenticated v1 MySQL E2E passed locally using a restricted test account. Test records were cleaned up and the temporary account was removed. Final CI and merge remain pending.
+Authenticated v1 MySQL E2E passed locally using a restricted test account. Test records were cleaned up and the temporary account was removed. PR #6 was merged into main and post-merge CI run 47644056829 succeeded. Portfolio-polish remote CI and merge remain pending.
 
 Passing engineering tests does not establish clinical efficacy, regulatory compliance or complete production security.
+
+## Final portfolio regression validation
+
+Validation completed on December 8, 2026, on
+`feature/wce-portfolio-polish`.
+
+| Validation | Result |
+| --- | --- |
+| Windows Python 3.12.10 | 385 passed in 104.84 seconds |
+| Linux Python 3.11.18 | 385 passed in 71.81 seconds |
+| Failed tests | 0 |
+| Mandatory test skips | 0 |
+| Targeted dependency-isolation and analytics tests | 5 passed |
+| Previous Bandit source scan | 3,019 lines; zero findings |
+| Linux development dependency audit | No known vulnerabilities |
+| Linux production dependency audit | No known vulnerabilities |
+| Authenticated v1 MySQL E2E | 1 passed in 25.27 seconds |
+
+The 385-test suite covers Flask security, security contracts,
+infrastructure safety, session management, model configuration
+and real model smoke testing.
+
+Both platforms emitted one expected Pillow warning during
+oversized-image rejection testing.
+
+The Pandas collection-time dependency regression was resolved
+using a runtime fixture without weakening the infrastructure
+safety test.
+
+Earlier 308-, 369- and 387-test results remain historical
+evidence from different test scopes and revisions.
+
+Final portfolio-branch GitHub CI and merge remain pending.
+These results do not establish clinical validity or complete
+production security.
