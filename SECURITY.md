@@ -169,7 +169,7 @@ The utility does not automatically remove image files, user accounts or backups.
 
 Both regression runs used `--require-no-skips` and emitted one expected Pillow oversized-image warning. The v1 integration test used a synthetic image and a restricted disposable MySQL account; test tables were empty afterward and the temporary account was removed. These are local working-tree results, not remote CI results for the portfolio branch. The 308 tests are a subset, not an additional 308 distinct tests per operating system.
 
-PR #5 (security hardening) and PR #6 (model integration) are merged into main. The post-PR #6 [main CI run 47644056829](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47644056829) succeeded. The portfolio branch push trigger is configured; its remote CI and merge remain pending. CI uses the legacy model by default; local v1 validation is separate.
+PR #5 (security hardening) and PR #6 (model integration) are merged into main. The post-PR #6 [main CI run 47644056829](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47644056829) succeeded. Portfolio-polish validation passed all 14 push and pull-request CI checks on commit `791144b89a930bf7d3be841464902eed893762c6`. CI uses the legacy model by default; local v1 validation is separate.
 
 ### Historical security baseline
 
@@ -209,7 +209,7 @@ The previous security-hardening baseline passed 387 tests
 and seven CI jobs and was merged into main.
 
 The model-integration branch passed 369 local regression tests.
-Authenticated v1 MySQL E2E passed locally using a restricted test account. Test records were cleaned up and the temporary account was removed. PR #6 was merged into main and post-merge CI run 47644056829 succeeded. Portfolio-polish remote CI and merge remain pending.
+Authenticated v1 MySQL E2E passed locally using a restricted test account. Test records were cleaned up and the temporary account was removed. PR #6 was merged into main and post-merge CI run 47644056829 succeeded. Portfolio-polish remote CI passed all 14 checks on the validated revision.
 
 Passing engineering tests does not establish clinical efficacy, regulatory compliance or complete production security.
 
@@ -244,6 +244,14 @@ safety test.
 Earlier 308-, 369- and 387-test results remain historical
 evidence from different test scopes and revisions.
 
-Final portfolio-branch GitHub CI and merge remain pending.
+Portfolio-branch remote validation completed successfully on commit
+`791144b89a930bf7d3be841464902eed893762c6`.
+
+- [Push CI run 47907001126](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47907001126): 7/7 jobs passed.
+- [Pull request CI run 47907012896](https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION/actions/runs/47907012896): 7/7 jobs passed.
+- MySQL analytics assertions were updated to distinguish missing confidence values from numerical zero.
+- All 14 remote checks passed on the validated revision.
+- CI validates the repository's legacy model; v1 validation was performed separately.
+- Full fresh-workspace reproduction of the ML training pipeline has not been independently verified.
 These results do not establish clinical validity or complete
 production security.
