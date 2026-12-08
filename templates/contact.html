@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ColonPredict - Contact</title>
+    <title>ColonPredict | Project Resources</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
@@ -12,25 +12,42 @@
         <div class="nav-items">
             <a href="{{ url_for('index') }}">Home</a>
             <a href="{{ url_for('about') }}">About</a>
+            {% if is_logged_in %}
             <a href="{{ url_for('predict') }}">Predictions</a>
-            <a href="{{ url_for('contact') }}">Contact</a>
+            <a href="{{ url_for('analysis') }}">Analysis</a>
+            <form action="{{ url_for('logout') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Logout</button>
+            </form>
+            {% endif %}
         </div>
     </nav>
-    <section class="hero contact-background">
-        <div class="hero-container">
-            <div class="column-left">
-                <h1>Contact Us</h1>
-                <p>We value your feedback and are here to assist you with any questions or concerns. Feel free to reach out to us through our Contact Page.</p>
-                <p>Email: colonpredict@team.com</p>
-                <p>Phone: +91-9845xxxxxx</p>
-            </div>
-            <div class="column-right">
-                <img src="{{ url_for('static', filename='images/customer support.jpg') }}" alt="Customer Support" class="hero-image">
-            </div>
-            <div class="d-flex flex-row column-right">
-                 <a href="{{ url_for('index') }}"><button class="back-button">Back</button></a>
-            </div>
-        </div>
-    </section>
+
+    <main class="project-page">
+        <section class="project-card">
+            <p class="result-eyebrow">PROJECT RESOURCES</p>
+            <h1>Documentation and Feedback</h1>
+            <p>Explore the source code, technical documentation,
+            evaluation methodology and project development history.</p>
+
+            <a class="recovery-link"
+               href="https://github.com/Amrutha0902/WCE_CURATED_COLON_DISEASE_PREDICTION"
+               target="_blank" rel="noopener noreferrer">
+                View GitHub Repository
+            </a>
+
+            <a class="recovery-link secondary-link"
+               href="{{ url_for('index') }}">
+                Return to homepage
+            </a>
+
+            <aside class="research-notice">
+                <strong>Privacy reminder</strong>
+                <p>Do not submit patient images, medical records,
+                credentials or other sensitive information through
+                public repository feedback channels.</p>
+            </aside>
+        </section>
+    </main>
 </body>
 </html>

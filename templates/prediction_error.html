@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ColonPredict | Prediction unavailable</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <main class="prediction-error-page">
+        <section class="prediction-error-card">
+            <p class="error-eyebrow">ColonPredict</p>
+            <h1>Prediction temporarily unavailable</h1>
+            <p role="alert">{{ message }}</p>
+            <p>Please wait briefly before trying again.
+                You will need to select your image again.</p>
+            <a class="recovery-link" href="{{ url_for('predict') }}">
+                Return to prediction
+            </a>
+            <a class="recovery-link secondary-link" href="{{ url_for('index') }}">
+                Return to dashboard
+            </a>
+        </section>
+    </main>
+</body>
+</html>
