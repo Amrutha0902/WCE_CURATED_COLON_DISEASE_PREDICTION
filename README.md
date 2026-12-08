@@ -289,7 +289,7 @@ The hardened application improves credential configuration, password hashing, CS
 
 See [SECURITY.md](SECURITY.md) and [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md) for details.
 
-**Status:** Historical security CI passed 387 tests and seven jobs; model integration is merged and portfolio-polish local validation is recorded above. Remote portfolio CI is pending. Research/portfolio demo only; not a medical device or clinical decision-support system.
+**Status:** Historical security CI passed 387 tests and seven jobs; model integration is merged and portfolio-polish local validation is recorded above. Portfolio-polish remote CI passed all 14 checks on the validated revision. Research/portfolio demo only; not a medical device or clinical decision-support system.
 
 ## Repository cleanup
 
